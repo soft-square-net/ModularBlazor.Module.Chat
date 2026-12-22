@@ -26,4 +26,22 @@ public sealed class ChatOptions
 
     /// <summary>Seconds a heartbeat keeps a person "online".</summary>
     public int PresenceSeconds { get; set; } = 75;
+
+    /// <summary>Switches audio and video calls (T5) on. Calls need ICE servers to cross networks; on one network or one machine they work without.</summary>
+    public bool CallsEnabled { get; set; } = true;
+
+    /// <summary>STUN/TURN server URLs handed to the browser, e.g. <c>stun:turn.example.org:3478</c>. Empty: no server (local network only).</summary>
+    public string[] StunUrls { get; set; } = [];
+
+    /// <summary>TURN server URLs (<c>turn:host:3478?transport=udp</c>, <c>turns:...</c>). Needs <see cref="TurnSecret"/>.</summary>
+    public string[] TurnUrls { get; set; } = [];
+
+    /// <summary>The shared secret of the TURN server (coturn <c>static-auth-secret</c>, "use-auth-secret"): the module makes a user name (expiry:user) and a password valid for <see cref="TurnMinutes"/>. Never sent to browsers.</summary>
+    public string? TurnSecret { get; set; }
+
+    /// <summary>Minutes a TURN credential lives.</summary>
+    public int TurnMinutes { get; set; } = 60;
+
+    /// <summary>Seconds a call rings before the caller gives up (the page enforces it; the server only relays).</summary>
+    public int RingSeconds { get; set; } = 45;
 }
