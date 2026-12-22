@@ -90,7 +90,7 @@ under `/api/chat`.
 
 The client parts are two assemblies, uploaded on the client's Client Modules page (`/client-modules`), the API client
 first: `soft.square.net.WebApi.Modules.Chat.Client.dll` (hidden; other client modules may depend on it) and
-`soft.square.net.Module.Chat.dll` (the Notes page). The playground builds all three for you: `playground/out/chat.zip`
+`soft.square.net.Module.Chat.dll` (the Chat page). The playground builds all three for you: `playground/out/chat.zip`
 and `playground/out/client/`.
 
 ## Developing
@@ -120,7 +120,7 @@ In Development the platform seeds the tenants `acme` and `globex`. The playgroun
 `acme` to the dev accounts through `Access:DevGrants`: `acme-admin@modular.local` gets `chat.*`,
 `editor@modular.local` gets `chat.read`. Their passwords are in the platform's
 `WebApi.Identity.Server/appsettings.Development.json`. Sign in on http://localhost:5070 as `acme-admin@modular.local`
-and open **Chat** for the Notes page; the API is browsable at http://localhost:5080/scalar.
+and open **Chat** for the Chat page; the API is browsable at http://localhost:5080/scalar.
 
 Data stays in the Docker volume `chat-playground-data` and in `playground/.data`; delete both to start over.
 
