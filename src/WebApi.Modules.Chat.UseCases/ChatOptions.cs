@@ -8,4 +8,10 @@ public sealed class ChatOptions
 
     /// <summary>Minutes after writing during which the sender can edit a message.</summary>
     public int EditWindowMinutes { get; set; } = 15;
+
+    /// <summary>Days a message is kept before the retention job removes its text (a tombstone stays); 0 keeps everything.</summary>
+    public int RetentionDays { get; set; }
+
+    /// <summary>How often the retention job runs.</summary>
+    public TimeSpan RetentionInterval { get; set; } = TimeSpan.FromHours(6);
 }

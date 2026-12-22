@@ -17,9 +17,9 @@ public sealed record ConversationDto(
 
 /// <summary>A deleted message keeps its number and sender but has no text (<see cref="Deleted"/>).</summary>
 public sealed record MessageDto(long Id, int ConversationId, long Seq, string SenderId, string Text, DateTimeOffset CreatedAt,
-    DateTimeOffset? EditedAt, bool Deleted, IReadOnlyList<string> MentionIds)
+    DateTimeOffset? EditedAt, bool Deleted, IReadOnlyList<string> MentionIds, IReadOnlyList<MessageAttachment> Attachments)
 {
-    public static MessageDto From(Message m) => new(m.Id, m.ConversationId, m.Seq, m.SenderId, m.Text, m.CreatedAt, m.EditedAt, m.IsDeleted, m.Mentions);
+    public static MessageDto From(Message m) => new(m.Id, m.ConversationId, m.Seq, m.SenderId, m.Text, m.CreatedAt, m.EditedAt, m.IsDeleted, m.Mentions, m.Attachments);
 }
 
 /// <summary>An open channel, as the channel directory shows it.</summary>

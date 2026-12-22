@@ -34,5 +34,10 @@
   "edited": "معدّلة",
   "Edit": "تعديل",
   "Delete": "حذف",
-  "Mention": "إشارة"
+  "Mention": "إشارة",
+  "Attach files": "إرفاق ملفات",
+  "Remove": "إزالة",
+  "A message has at most 5 files.": "في الرسالة الواحدة خمسة ملفات كحد أقصى.",
+  "Files are not available: the Storage module is not installed.": "الملفات غير متاحة: وحدة التخزين غير مثبّتة.",
+  "You cannot open this file. Ask the sender to share it with you in Storage.": "لا يمكنك فتح هذا الملف. اطلب من المرسل مشاركته معك في وحدة التخزين."
 }

@@ -3,11 +3,14 @@
 @implements IAsyncDisposable
 @inject AuthenticationStateProvider Auth
 @inject ILiveChannel Live
+@inject IModuleDialogs Dialogs
+@using System.Net.Http.Json
 
 @*
   Chat, T1 and T2: the caller's conversations (direct chats and private groups) with unread counts, the messages of the open
   one, a box to write, a search to start a chat with a member of the organisation, open channels to join, editing and deleting
-  of messages, @mentions, and a search over the caller's own messages. New messages arrive live on the
+  of messages, @mentions, a search over the caller's own messages, and file attachments (picked with Storage's
+  pick-files dialog; Chat keeps the file's id and name, Storage keeps the file and its access rules). New messages arrive live on the
   user's own topic (user:{id}); a missed one is caught up with "messages after {seq}". Every text goes through L (Arabic
   and English); message text and names are dir="auto", so an Arabic sentence with an English name reads correctly in
   either direction; the layout uses logical properties (chat.css), so it mirrors in right-to-left.
@@ -164,6 +167,15 @@
               {
                 <span class="ch-text" dir="auto">@message.Text</span>
               }
+              @if (!message.Deleted && message.Attachments.Count > 0)
+              {
+                <ul class="ch-files">
+                  @foreach (var file in message.Attachments)
+                  {
+                    <li><button type="button" class="mud-button-root mud-button-text mud-button-small" dir="auto" @onclick="() => OpenFileAsync(file)">&#128206; @file.Name</button></li>
+                  }
+                </ul>
+              }
               <time class="ch-time mn-muted" datetime="@message.CreatedAt.ToString("O")">@When(message.CreatedAt)@(message.EditedAt is not null && !message.Deleted ? " · " + L["edited"] : "")</time>
               @if (!message.Deleted && _editing != message.Seq && (mine || (_current.Kind != "direct" && IsOwner)))
               {
@@ -186,10 +198,20 @@
               }
             </select>
           }
+          <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Attach files"]" @onclick="AttachAsync" disabled="@(Busy || !Dialogs.IsAvailable("Module.Storage/pick-files"))">&#128206;</button>
           <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
                     @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
-          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))">@L["Send"]</button>
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || (string.IsNullOrWhiteSpace(_draft) && _draftFiles.Count == 0))">@L["Send"]</button>
         </form>
+        @if (_draftFiles.Count > 0)
+        {
+          <ul class="ch-files ch-draftfiles">
+            @foreach (var file in _draftFiles)
+            {
+              <li><span dir="auto">&#128206; @file.Name</span> <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" aria-label="@L["Remove"]" @onclick="() => _draftFiles.Remove(file)">&times;</button></li>
+            }
+          </ul>
+        }
       }
     </section>
   </div>
@@ -208,6 +230,7 @@
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
   private bool _showChannels;
+  private readonly List<MessageAttachment> _draftFiles = [];
   private List<ChannelDto> _channels = [];
   private string _channelTitle = "", _messageQuery = "";
   private List<MessageHit>? _hits;
@@ -331,21 +354,22 @@
 
   private async Task SendAsync()
   {
-    if (_current is null || string.IsNullOrWhiteSpace(_draft)) return;
+    if (_current is null || (string.IsNullOrWhiteSpace(_draft) && _draftFiles.Count == 0)) return;
     var id = _current.Id;
     var text = _draft;
-    var sent = await RunAsync(async () => _messages.Add(await PostAsync(id, text)), toast: false);
-    if (sent) { _draft = ""; _mentions.Clear(); await RefreshListAsync(); }
+    var files = _draftFiles.ToList();
+    var sent = await RunAsync(async () => _messages.Add(await PostAsync(id, text, files)), toast: false);
+    if (sent) { _draft = ""; _draftFiles.Clear(); _mentions.Clear(); await RefreshListAsync(); }
   }
 
-  private async Task<MessageDto> PostAsync(int id, string text)
+  private async Task<MessageDto> PostAsync(int id, string text, List<MessageAttachment> files)
   {
     var mentioned = _mentions.Where(m => text.Contains("@" + m.Value)).Select(m => m.Key).ToList();
-    try { return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned }); }
+    try { return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned, Attachments = files }); }
     catch (ChatApiException ex) when (ex.StatusCode == 409)
     {
       // Two messages took the same number: send once more.
-      return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned });
+      return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned, Attachments = files });
     }
   }
 
@@ -365,6 +389,48 @@
       await LoadChatsAsync();
       await OpenAsync(started.Conversation.Id);
     });
+
+  private async Task AttachAsync()
+  {
+    try
+    {
+      var result = await Dialogs.ShowAsync("Module.Storage/pick-files", new { multiple = true });
+      if (result.Canceled || result.Data is not { ValueKind: System.Text.Json.JsonValueKind.Object } data || !data.TryGetProperty("files", out var list)) return;
+      foreach (var f in list.EnumerateArray())
+      {
+        if (_draftFiles.Count >= 5) { await MudTail.ToastAsync(L["A message has at most 5 files."], "warning"); break; }
+        var fileId = f.GetProperty("id").ToString();
+        if (_draftFiles.Any(x => x.FileId == fileId)) continue;
+        _draftFiles.Add(new MessageAttachment
+        {
+          FileId = fileId,
+          Name = f.TryGetProperty("name", out var n) ? n.GetString() ?? fileId : fileId,
+          Size = f.TryGetProperty("size", out var z) && z.TryGetInt64(out var bytes) ? bytes : 0,
+          ContentType = f.TryGetProperty("contentType", out var t) ? t.GetString() ?? "" : "",
+        });
+      }
+    }
+    catch (ModuleDialogException)
+    {
+      await MudTail.ToastAsync(L["Files are not available: the Storage module is not installed."], "warning");
+    }
+  }
+
+  /// <summary>Asks Storage for a short-lived download link under the caller's own rights (Storage says no when they have none).</summary>
+  private async Task OpenFileAsync(MessageAttachment file)
+  {
+    try
+    {
+      var http = HttpClients.CreateClient(HttpClientNames.WebApi);
+      var link = await http.GetFromJsonAsync<System.Text.Json.JsonElement>($"api/storage/items/{Uri.EscapeDataString(file.FileId)}/link?inline=false");
+      var url = link.GetProperty("url").GetString();
+      if (url is not null) Nav.NavigateTo(new Uri(http.BaseAddress ?? new Uri(Nav.BaseUri), url).ToString());
+    }
+    catch (Exception) when (!_disposed)
+    {
+      await MudTail.ToastAsync(L["You cannot open this file. Ask the sender to share it with you in Storage."], "warning");
+    }
+  }
 
   private void OnMention(ChangeEventArgs e)
   {

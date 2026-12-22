@@ -9,7 +9,7 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
 {
     private Message() { } // EF Core
 
-    internal Message(int conversationId, long seq, string senderId, string text, DateTimeOffset createdAt, IReadOnlyList<string> mentions)
+    internal Message(int conversationId, long seq, string senderId, string text, DateTimeOffset createdAt, IReadOnlyList<string> mentions, IReadOnlyList<MessageAttachment> attachments)
     {
         ConversationId = conversationId;
         Seq = seq;
@@ -18,6 +18,7 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         CreatedAt = createdAt;
         MentionsCsv = string.Join(',', mentions);
         SearchText = ArabicText.Normalize(text);
+        AttachmentsJson = attachments.Count == 0 ? "" : System.Text.Json.JsonSerializer.Serialize(attachments);
     }
 
     public string TenantId { get; set; } = "";
@@ -35,6 +36,12 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
     /// <summary>The text folded for search (<see cref="ArabicText.Normalize"/>); empty once deleted.</summary>
     public string SearchText { get; private set; } = "";
 
+    /// <summary>The attached files as JSON (empty: none); at most <see cref="Conversation.MaxAttachments"/>.</summary>
+    public string AttachmentsJson { get; private set; } = "";
+
+    public IReadOnlyList<MessageAttachment> Attachments =>
+        AttachmentsJson.Length == 0 ? [] : System.Text.Json.JsonSerializer.Deserialize<List<MessageAttachment>>(AttachmentsJson) ?? [];
+
     public bool IsDeleted => DeletedAt is not null;
 
     public IReadOnlyList<string> Mentions => MentionsCsv.Length == 0 ? [] : MentionsCsv.Split(',');
@@ -46,7 +53,7 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         if (IsDeleted) throw new DomainException("A deleted message cannot be edited.");
         if (now - CreatedAt > window) throw new DomainException($"A message can be edited for {window.TotalMinutes:0} minutes after it was written.");
         var clean = text?.Trim() ?? "";
-        if (clean.Length == 0) throw new DomainException("A message cannot be empty.");
+        if (clean.Length == 0 && AttachmentsJson.Length == 0) throw new DomainException("A message cannot be empty.");
         if (clean.Length > Conversation.TextMaxLength) throw new DomainException($"A message is at most {Conversation.TextMaxLength} characters.");
         Text = clean;
         MentionsCsv = string.Join(',', mentions);
@@ -62,6 +69,14 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         Text = "";
         SearchText = "";
         MentionsCsv = "";
+        AttachmentsJson = "";
         DeletedAt = now;
+    }
+
+    /// <summary>Retention: removes an old message the same way a delete does, by nobody in particular.</summary>
+    public void Purge(DateTimeOffset now)
+    {
+        if (IsDeleted) return;
+        Delete(SenderId, byOwner: false, now);
     }
 }

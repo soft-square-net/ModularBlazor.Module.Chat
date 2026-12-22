@@ -180,4 +180,27 @@ public class ConversationHandlers
         var handler = new SearchMessagesHandler(_reader, Substitute.For<IReadRepository<Message>>(), _access, Options.Create(new ChatOptions()));
         (await handler.Handle(new SearchMessagesQuery("ـ ـ"), Ct)).Status.ShouldBe(ResultStatus.Invalid); // only tatweel
     }
+
+    [Fact]
+    public async Task RetentionDoesNothingWhileTheSettingIsZero()
+    {
+        var result = await new PurgeOldMessagesHandler(_messages, Options.Create(new ChatOptions()), _clock).Handle(new PurgeOldMessagesCommand(), Ct);
+        result.Value.ShouldBe(0);
+        await _messages.DidNotReceive().ListAsync(Arg.Any<ISpecification<Message>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RetentionTombstonesWhatTheSpecificationReturns()
+    {
+        var chat = Stored();
+        var old = chat.Post("a", "old", _clock.Now.AddDays(-90), null, [new MessageAttachment("f1", "x.pdf", 1, "")]);
+        _messages.ListAsync(Arg.Any<ISpecification<Message>>(), Arg.Any<CancellationToken>()).Returns([old]);
+
+        var result = await new PurgeOldMessagesHandler(_messages, Options.Create(new ChatOptions { RetentionDays = 30 }), _clock).Handle(new PurgeOldMessagesCommand(), Ct);
+
+        result.Value.ShouldBe(1);
+        old.IsDeleted.ShouldBeTrue();
+        old.Text.ShouldBe("");
+        old.Attachments.ShouldBeEmpty();
+    }
 }

@@ -45,6 +45,8 @@ public sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         // Bounded, so every engine stores it as an ordinary string column (Oracle: NVARCHAR2(2000)).
         message.Property(m => m.Text).HasMaxLength(Conversation.TextMaxLength).IsRequired();
         message.Property(m => m.MentionsCsv).HasMaxLength(1500).IsRequired();
+        message.Property(m => m.AttachmentsJson).HasMaxLength(2000).IsRequired();
+        message.Ignore(m => m.Attachments);
         message.Property(m => m.SearchText).HasMaxLength(Conversation.TextMaxLength).IsRequired();
         message.Ignore(m => m.Mentions);
         message.Ignore(m => m.IsDeleted);
