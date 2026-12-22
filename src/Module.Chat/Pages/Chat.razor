@@ -613,10 +613,10 @@
   private async Task InviteAsync() =>
     await RunAsync(async () =>
     {
-      var sent = await Api.SendInvitationAsync(new InvitationBody { Handle = _inviteHandle.Trim(), Note = _inviteNote });
+      await Api.SendInvitationAsync(new InvitationBody { Handle = _inviteHandle.Trim(), Note = _inviteNote });
       _inviteHandle = _inviteNote = "";
       await LoadInvitationsAsync();
-      await MudTail.ToastAsync(sent.Message, "info");
+      await MudTail.ToastAsync(L["If this person can be reached, we sent them your invitation. You will see the chat here if they accept."], "info"); // the same text for everyone, translated here
     });
 
   private async Task AnswerAsync(int id, string action) =>

@@ -77,6 +77,10 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     .WithEnvironment("Access__DevGrants__1__Email", "editor@modular.local")
     .WithEnvironment("Access__DevGrants__1__Permissions__0", "chat.read")
     .WithEnvironment("Access__DevGrants__1__Permissions__1", "chat.send")
+    // Tenant globex (cross-tenant chat): Erin Editor is a member of both tenants; here she may also manage the rule.
+    .WithEnvironment("Access__DevGrants__2__Tenant", "globex")
+    .WithEnvironment("Access__DevGrants__2__Email", "editor@modular.local")
+    .WithEnvironment("Access__DevGrants__2__Permissions__0", "chat.*")
     .WaitFor(identity)
     .WithHttpHealthCheck("/health");
 if (mode == "dev")

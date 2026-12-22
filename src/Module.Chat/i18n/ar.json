@@ -60,5 +60,6 @@
   "Block": "حظر",
   "Invitation sent, waiting": "أُرسلت الدعوة، بانتظار الرد",
   "No invitations.": "لا توجد دعوات.",
-  "Saved.": "تم الحفظ."
+  "Saved.": "تم الحفظ.",
+  "If this person can be reached, we sent them your invitation. You will see the chat here if they accept.": "إن أمكن الوصول إلى هذا الشخص فقد أرسلنا إليه دعوتك. ستظهر لك المحادثة هنا إذا قَبِل."
 }
