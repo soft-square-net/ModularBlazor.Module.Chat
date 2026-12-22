@@ -5,8 +5,9 @@
 @inject ILiveChannel Live
 
 @*
-  Chat, T1: the caller's conversations (direct chats and private groups) with unread counts, the messages of the open
-  one, a box to write, and a search to start a chat with a member of the organisation. New messages arrive live on the
+  Chat, T1 and T2: the caller's conversations (direct chats and private groups) with unread counts, the messages of the open
+  one, a box to write, a search to start a chat with a member of the organisation, open channels to join, editing and deleting
+  of messages, @mentions, and a search over the caller's own messages. New messages arrive live on the
   user's own topic (user:{id}); a missed one is caught up with "messages after {seq}". Every text goes through L (Arabic
   and English); message text and names are dir="auto", so an Arabic sentence with an English name reads correctly in
   either direction; the layout uses logical properties (chat.css), so it mirrors in right-to-left.
@@ -62,6 +63,51 @@
         }
       }
 
+      <form class="ch-find" @onsubmit="SearchMessagesAsync" @onsubmit:preventDefault>
+        <label class="mud-input-label" for="ch-msearch">@L["Search messages"]</label>
+        <div class="ch-find-row">
+          <input id="ch-msearch" type="search" class="mud-input-slot" dir="auto" @bind="_messageQuery" placeholder="@L["at least 2 characters"]" />
+          <button type="submit" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@Busy">@L["Search"]</button>
+        </div>
+      </form>
+      @if (_hits is not null)
+      {
+        <ul class="ch-list ch-people">
+          @foreach (var hit in _hits)
+          {
+            <li><button type="button" class="ch-row" @onclick="() => OpenHitAsync(hit)"><span class="ch-name" dir="auto">@HitTitle(hit)</span><span class="ch-preview mn-muted" dir="auto">@hit.Text</span></button></li>
+          }
+          @if (_hits.Count == 0) { <li class="mn-muted ch-empty">@L["No messages found."]</li> }
+        </ul>
+      }
+
+      <div class="ch-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="@(!_showChannels)" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "" : "ch-active")" @onclick="() => _showChannels = false">@L["Chats"]</button>
+        <button type="button" role="tab" aria-selected="@_showChannels" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "ch-active" : "")" @onclick="ShowChannelsAsync">@L["Channels"]</button>
+      </div>
+
+      @if (_showChannels)
+      {
+        <form class="ch-group" @onsubmit="CreateChannelAsync" @onsubmit:preventDefault>
+          <label class="mud-input-label" for="ch-newchannel">@L["New channel"]</label>
+          <input id="ch-newchannel" class="mud-input-slot" dir="auto" maxlength="120" @bind="_channelTitle" required />
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Create channel"]</button>
+        </form>
+        <ul class="ch-list">
+          @foreach (var channel in _channels)
+          {
+            <li>
+              <button type="button" class="ch-row" @onclick="() => OpenChannelAsync(channel)">
+                <span class="ch-name" dir="auto"># @channel.Title</span>
+                <span class="mn-muted">@(channel.Joined ? L["Open"] : L["Join"]) · @channel.MemberCount</span>
+              </button>
+            </li>
+          }
+          @if (_channels.Count == 0) { <li class="mn-muted ch-empty">@L["No channels yet."]</li> }
+        </ul>
+      }
+      else
+      {
       <ul class="ch-list">
         @foreach (var chat in _chats)
         {
@@ -75,6 +121,7 @@
         }
         @if (_chats.Count == 0 && _loaded) { <li class="mn-muted ch-empty">@L["No conversations yet. Find a person to start one."]</li> }
       </ul>
+      }
     </aside>
 
     <section class="mud-paper mud-elevation-1 ch-main" aria-live="polite">
@@ -84,7 +131,13 @@
       }
       else
       {
-        <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@TitleOf(_current)</h2>
+        <div class="ch-titlebar">
+          <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)</h2>
+          @if (_current.Kind != "direct")
+          {
+            <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="LeaveAsync" disabled="@Busy">@L["Leave"]</button>
+          }
+        </div>
         @if (_hasMore)
         {
           <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="LoadOlderAsync" disabled="@Busy">@L["Older messages"]</button>
@@ -95,12 +148,44 @@
             var mine = message.SenderId == _me;
             <li class="ch-message @(mine ? "ch-mine" : "ch-theirs")">
               @if (!mine && _current.Kind == "group") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
-              <span class="ch-text" dir="auto">@message.Text</span>
-              <time class="ch-time mn-muted" datetime="@message.CreatedAt.ToString("O")">@When(message.CreatedAt)</time>
+              @if (message.Deleted)
+              {
+                <span class="ch-text ch-deleted">@L["This message was deleted."]</span>
+              }
+              else if (_editing == message.Seq)
+              {
+                <form class="ch-compose" @onsubmit="SaveEditAsync" @onsubmit:preventDefault>
+                  <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" aria-label="@L["Edit message"]" @bind="_editText" @bind:event="oninput"></textarea>
+                  <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@(Busy || string.IsNullOrWhiteSpace(_editText))">@L["Save"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => _editing = null">@L["Cancel"]</button>
+                </form>
+              }
+              else
+              {
+                <span class="ch-text" dir="auto">@message.Text</span>
+              }
+              <time class="ch-time mn-muted" datetime="@message.CreatedAt.ToString("O")">@When(message.CreatedAt)@(message.EditedAt is not null && !message.Deleted ? " · " + L["edited"] : "")</time>
+              @if (!message.Deleted && _editing != message.Seq && (mine || (_current.Kind != "direct" && IsOwner)))
+              {
+                <span class="ch-actions">
+                  @if (mine) { <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => StartEdit(message)">@L["Edit"]</button> }
+                  <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="() => DeleteAsync(message)">@L["Delete"]</button>
+                </span>
+              }
             </li>
           }
         </ol>
         <form class="ch-compose" @onsubmit="SendAsync" @onsubmit:preventDefault>
+          @if (_current.Members.Count > 2)
+          {
+            <select class="mud-input-slot ch-mention" aria-label="@L["Mention"]" @onchange="OnMention">
+              <option value="">@@ @L["Mention"]</option>
+              @foreach (var member in _current.Members.Where(m => m.UserId != _me))
+              {
+                <option value="@member.UserId">@member.DisplayName</option>
+              }
+            </select>
+          }
           <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
                     @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
           <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))">@L["Send"]</button>
@@ -122,6 +207,15 @@
   private List<PersonDto>? _people;
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
+  private bool _showChannels;
+  private List<ChannelDto> _channels = [];
+  private string _channelTitle = "", _messageQuery = "";
+  private List<MessageHit>? _hits;
+  private long? _editing;
+  private string _editText = "";
+  private readonly Dictionary<string, string> _mentions = []; // user id -> the name inserted in the draft
+
+  private bool IsOwner => _current?.Members.FirstOrDefault(m => m.UserId == _me)?.Role == "owner";
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
   {
@@ -157,7 +251,8 @@
   {
     if (_disposed) return;
     var notice = message.Read<LiveNotice>();
-    if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
+    if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
+    else if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
     else await RefreshListAsync();
     await InvokeAsync(StateHasChanged);
   }
@@ -186,6 +281,19 @@
     catch (Exception) when (!_disposed) { }
   }
 
+  private async Task ReloadMessagesAsync()
+  {
+    try
+    {
+      if (_current is null) return;
+      var page = await Api.GetMessagesAsync(_current.Id, null, null, Math.Max(PageSize, _messages.Count));
+      _messages = [.. page.Items];
+      _hasMore = page.HasMore;
+      await RefreshListAsync();
+    }
+    catch (Exception) when (!_disposed) { }
+  }
+
   private async Task OpenAsync(int id)
   {
     _current = _chats.FirstOrDefault(c => c.Id == id);
@@ -196,6 +304,8 @@
       var page = await Api.GetMessagesAsync(id, null, null, PageSize);
       _messages = [.. page.Items];
       _hasMore = page.HasMore;
+      _editing = null;
+      _mentions.Clear();
       if (_messages.Count > 0) await Api.MarkReadAsync(id, new ReadUpTo { Seq = _messages[^1].Seq });
       await LoadChatsAsync();
       _current = _chats.FirstOrDefault(c => c.Id == id) ?? _current;
@@ -225,16 +335,17 @@
     var id = _current.Id;
     var text = _draft;
     var sent = await RunAsync(async () => _messages.Add(await PostAsync(id, text)), toast: false);
-    if (sent) { _draft = ""; await RefreshListAsync(); }
+    if (sent) { _draft = ""; _mentions.Clear(); await RefreshListAsync(); }
   }
 
   private async Task<MessageDto> PostAsync(int id, string text)
   {
-    try { return await Api.SendMessageAsync(id, new NewMessage { Text = text }); }
+    var mentioned = _mentions.Where(m => text.Contains("@" + m.Value)).Select(m => m.Key).ToList();
+    try { return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned }); }
     catch (ChatApiException ex) when (ex.StatusCode == 409)
     {
       // Two messages took the same number: send once more.
-      return await Api.SendMessageAsync(id, new NewMessage { Text = text });
+      return await Api.SendMessageAsync(id, new NewMessage { Text = text, MentionIds = mentioned });
     }
   }
 
@@ -254,6 +365,100 @@
       await LoadChatsAsync();
       await OpenAsync(started.Conversation.Id);
     });
+
+  private void OnMention(ChangeEventArgs e)
+  {
+    var id = e.Value?.ToString();
+    if (string.IsNullOrEmpty(id) || _current?.Members.FirstOrDefault(m => m.UserId == id) is not { } member) return;
+    _mentions[id] = member.DisplayName;
+    _draft += (_draft.Length == 0 || _draft.EndsWith(' ') ? "" : " ") + "@" + member.DisplayName + " ";
+  }
+
+  private void StartEdit(MessageDto message)
+  {
+    _editing = message.Seq;
+    _editText = message.Text;
+  }
+
+  private async Task SaveEditAsync()
+  {
+    if (_current is null || _editing is not long seq) return;
+    var id = _current.Id;
+    var text = _editText;
+    await RunAsync(async () =>
+    {
+      var edited = await Api.EditMessageAsync(id, seq, new MessageEdit { Text = text });
+      var at = _messages.FindIndex(m => m.Seq == seq);
+      if (at >= 0) _messages[at] = edited;
+      _editing = null;
+    });
+  }
+
+  private async Task DeleteAsync(MessageDto message)
+  {
+    if (_current is null) return;
+    var id = _current.Id;
+    await RunAsync(async () =>
+    {
+      var removed = await Api.DeleteMessageAsync(id, message.Seq);
+      var at = _messages.FindIndex(m => m.Seq == message.Seq);
+      if (at >= 0) _messages[at] = removed;
+    }, then: RefreshListAsync);
+  }
+
+  private async Task LeaveAsync()
+  {
+    if (_current is null) return;
+    var id = _current.Id;
+    await RunAsync(async () =>
+    {
+      await Api.LeaveAsync(id);
+      _current = null;
+      _messages = [];
+      await LoadChatsAsync();
+    });
+  }
+
+  private async Task ShowChannelsAsync()
+  {
+    _showChannels = true;
+    await RunAsync(async () => _channels = [.. await Api.ListChannelsAsync(null)]);
+  }
+
+  private async Task CreateChannelAsync() =>
+    await RunAsync(async () =>
+    {
+      var channel = await Api.CreateChannelAsync(new NewChannel { Title = _channelTitle.Trim() });
+      _channelTitle = "";
+      _showChannels = false;
+      await LoadChatsAsync();
+      await OpenAsync(channel.Id);
+    });
+
+  private async Task OpenChannelAsync(ChannelDto channel) =>
+    await RunAsync(async () =>
+    {
+      if (!channel.Joined) await Api.JoinChannelAsync(channel.Id);
+      _showChannels = false;
+      await LoadChatsAsync();
+      await OpenAsync(channel.Id);
+    });
+
+  private async Task SearchMessagesAsync()
+  {
+    var q = _messageQuery.Trim();
+    if (q.Length < 2) { await MudTail.ToastAsync(L["Type at least 2 characters to search."], "warning"); return; }
+    await RunAsync(async () => _hits = [.. await Api.SearchMessagesAsync(q, 30)]);
+  }
+
+  private async Task OpenHitAsync(MessageHit hit)
+  {
+    _hits = null;
+    _messageQuery = "";
+    await OpenAsync(hit.ConversationId);
+  }
+
+  private string HitTitle(MessageHit hit) => _chats.FirstOrDefault(c => c.Id == hit.ConversationId) is { } chat ? TitleOf(chat) : L["Chat"].Value;
 
   private void Pick(string userId, bool on)
   {

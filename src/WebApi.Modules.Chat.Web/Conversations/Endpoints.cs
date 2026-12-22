@@ -53,13 +53,13 @@ public sealed class GetMessages : IEndpoint
 public sealed class SendMessage : IEndpoint
 {
     /// <summary>The request body.</summary>
-    public sealed record NewMessage(string Text);
+    public sealed record NewMessage(string Text, IReadOnlyList<string>? MentionIds = null);
 
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
         chats.MapPost("/{id:int}/messages", HandleAsync).RequirePermission(ChatPermissions.Send).WithName("Chat_SendMessage");
 
     private static async Task<Results<Created<MessageDto>, ProblemHttpResult>> HandleAsync(int id, NewMessage request, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new SendMessageCommand(id, request.Text), ct)).ToCreatedResult(m => $"conversations/{id}/messages/{m.Seq}");
+        (await sender.Send(new SendMessageCommand(id, request.Text, request.MentionIds), ct)).ToCreatedResult(m => $"conversations/{id}/messages/{m.Seq}");
 }
 
 /// <summary>POST /conversations/{id}/read: the caller has read up to a message number; answers the stored position.</summary>
@@ -83,4 +83,93 @@ public sealed class FindPeople : IEndpoint
 
     private static async Task<Results<Ok<IReadOnlyList<PersonDto>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, string? q = null, int take = 20) =>
         (await sender.Send(new FindPeopleQuery(q, take), ct)).ToOkResult();
+}
+
+/// <summary>GET /conversations/channels?q=: the tenant's open channels, to join.</summary>
+public sealed class ListChannels : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapGet("/channels", HandleAsync).RequirePermission(ChatPermissions.Read).WithName("Chat_ListChannels");
+
+    private static async Task<Results<Ok<IReadOnlyList<ChannelDto>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, string? q = null) =>
+        (await sender.Send(new ListChannelsQuery(q), ct)).ToOkResult();
+}
+
+/// <summary>POST /conversations/channels: an open channel the caller owns; 201.</summary>
+public sealed class CreateChannel : IEndpoint
+{
+    /// <summary>The request body.</summary>
+    public sealed record NewChannel(string Title);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapPost("/channels", HandleAsync).RequirePermission(ChatPermissions.Manage).WithName("Chat_CreateChannel");
+
+    private static async Task<Results<Created<ConversationDto>, ProblemHttpResult>> HandleAsync(NewChannel request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new CreateChannelCommand(request.Title), ct)).ToCreatedResult(c => $"conversations/{c.Id}");
+}
+
+/// <summary>POST /conversations/{id}/join: join an open channel.</summary>
+public sealed class JoinChannel : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapPost("/{id:int}/join", HandleAsync).RequirePermission(ChatPermissions.Send).WithName("Chat_JoinChannel");
+
+    private static async Task<Results<Ok<ConversationDto>, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new JoinChannelCommand(id), ct)).ToOkResult();
+}
+
+/// <summary>POST /conversations/{id}/leave: leave a group or channel.</summary>
+public sealed class Leave : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapPost("/{id:int}/leave", HandleAsync).RequirePermission(ChatPermissions.Read).WithName("Chat_Leave");
+
+    private static async Task<Results<NoContent, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new LeaveCommand(id), ct)).ToNoContentResult();
+}
+
+/// <summary>POST /conversations/{id}/members: the owner adds members of the tenant.</summary>
+public sealed class AddMembers : IEndpoint
+{
+    /// <summary>The request body.</summary>
+    public sealed record NewMembers(IReadOnlyList<string> UserIds);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapPost("/{id:int}/members", HandleAsync).RequirePermission(ChatPermissions.Manage).WithName("Chat_AddMembers");
+
+    private static async Task<Results<Ok<ConversationDto>, ProblemHttpResult>> HandleAsync(int id, NewMembers request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new AddMembersCommand(id, request.UserIds), ct)).ToOkResult();
+}
+
+/// <summary>PUT /conversations/{id}/messages/{seq}: edit your own message within the edit window (409 after it).</summary>
+public sealed class EditMessage : IEndpoint
+{
+    /// <summary>The request body.</summary>
+    public sealed record MessageEdit(string Text, IReadOnlyList<string>? MentionIds = null);
+
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapPut("/{id:int}/messages/{seq:long}", HandleAsync).RequirePermission(ChatPermissions.Send).WithName("Chat_EditMessage");
+
+    private static async Task<Results<Ok<MessageDto>, ProblemHttpResult>> HandleAsync(int id, long seq, MessageEdit request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new EditMessageCommand(id, seq, request.Text, request.MentionIds), ct)).ToOkResult();
+}
+
+/// <summary>DELETE /conversations/{id}/messages/{seq}: the sender or the owner removes a message (a tombstone stays).</summary>
+public sealed class DeleteMessage : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
+        chats.MapDelete("/{id:int}/messages/{seq:long}", HandleAsync).RequirePermission(ChatPermissions.Send).WithName("Chat_DeleteMessage");
+
+    private static async Task<Results<Ok<MessageDto>, ProblemHttpResult>> HandleAsync(int id, long seq, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new DeleteMessageCommand(id, seq), ct)).ToOkResult();
+}
+
+/// <summary>GET /search?q=: messages of the caller's own conversations containing the text (Arabic-folded).</summary>
+public sealed class SearchMessages : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder search) =>
+        search.MapGet("/", HandleAsync).RequirePermission(ChatPermissions.Read).WithName("Chat_SearchMessages");
+
+    private static async Task<Results<Ok<IReadOnlyList<MessageHit>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, string? q = null, int take = 30) =>
+        (await sender.Send(new SearchMessagesQuery(q, take), ct)).ToOkResult();
 }

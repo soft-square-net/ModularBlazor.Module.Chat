@@ -15,10 +15,18 @@ public sealed record ConversationDto(
             c.LastSeq, c.LastMessageAt, c.LastMessagePreview, c.MemberOf(me)?.LastReadSeq ?? 0, c.UnreadFor(me));
 }
 
-public sealed record MessageDto(long Id, int ConversationId, long Seq, string SenderId, string Text, DateTimeOffset CreatedAt)
+/// <summary>A deleted message keeps its number and sender but has no text (<see cref="Deleted"/>).</summary>
+public sealed record MessageDto(long Id, int ConversationId, long Seq, string SenderId, string Text, DateTimeOffset CreatedAt,
+    DateTimeOffset? EditedAt, bool Deleted, IReadOnlyList<string> MentionIds)
 {
-    public static MessageDto From(Message m) => new(m.Id, m.ConversationId, m.Seq, m.SenderId, m.Text, m.CreatedAt);
+    public static MessageDto From(Message m) => new(m.Id, m.ConversationId, m.Seq, m.SenderId, m.Text, m.CreatedAt, m.EditedAt, m.IsDeleted, m.Mentions);
 }
+
+/// <summary>An open channel, as the channel directory shows it.</summary>
+public sealed record ChannelDto(int Id, string Title, int MemberCount, bool Joined);
+
+/// <summary>A search hit: the message and the conversation it is in.</summary>
+public sealed record MessageHit(int ConversationId, long Seq, string SenderId, string Text, DateTimeOffset CreatedAt);
 
 /// <summary>Messages oldest first. <see cref="HasMore"/>: more exist (older ones, or newer ones after an "after" request).</summary>
 public sealed record MessagePage(IReadOnlyList<MessageDto> Items, bool HasMore);

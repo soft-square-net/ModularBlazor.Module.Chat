@@ -100,7 +100,7 @@ public sealed class GetMessagesHandler(IReadRepository<Conversation> chats, IRea
 }
 
 /// <summary>Write a message as the caller (a member). 409 if two messages raced for the same number: send again.</summary>
-public sealed record SendMessageCommand(int ConversationId, string Text) : ICommand<Result<MessageDto>>;
+public sealed record SendMessageCommand(int ConversationId, string Text, IReadOnlyList<string>? MentionIds = null) : ICommand<Result<MessageDto>>;
 
 public sealed class SendMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, ChatLive live, TimeProvider clock)
     : ICommandHandler<SendMessageCommand, Result<MessageDto>>
@@ -111,7 +111,7 @@ public sealed class SendMessageHandler(IRepository<Conversation> chats, IReposit
         var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
         if (chat is null || !chat.HasMember(me)) return Result<MessageDto>.NotFound("Conversation not found.");
 
-        var message = chat.Post(me, command.Text, clock.GetUtcNow());
+        var message = chat.Post(me, command.Text, clock.GetUtcNow(), command.MentionIds);
         await messages.AddAsync(message, ct); // saves the message and the conversation's new number together
         await live.MessageAsync(chat, message, ct);
         return MessageDto.From(message);

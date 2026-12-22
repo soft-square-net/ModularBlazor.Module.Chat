@@ -1,17 +1,23 @@
 namespace soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 
-/// <summary>A message: numbered inside its conversation (<see cref="Seq"/>), written by one member. Made by <see cref="Conversation.Post"/>.</summary>
+/// <summary>
+/// A message: numbered inside its conversation (<see cref="Seq"/>), written by one member. Made by
+/// <see cref="Conversation.Post"/>. The sender can edit it for a while; the sender or the conversation's owner can
+/// delete it, which leaves a tombstone (the number stays, the text is gone, and search no longer finds it).
+/// </summary>
 public sealed class Message : AggregateRoot<long>, ITenantOwned
 {
     private Message() { } // EF Core
 
-    internal Message(int conversationId, long seq, string senderId, string text, DateTimeOffset createdAt)
+    internal Message(int conversationId, long seq, string senderId, string text, DateTimeOffset createdAt, IReadOnlyList<string> mentions)
     {
         ConversationId = conversationId;
         Seq = seq;
         SenderId = senderId;
         Text = text;
         CreatedAt = createdAt;
+        MentionsCsv = string.Join(',', mentions);
+        SearchText = ArabicText.Normalize(text);
     }
 
     public string TenantId { get; set; } = "";
@@ -20,4 +26,42 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
     public string SenderId { get; private set; } = "";
     public string Text { get; private set; } = "";
     public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? EditedAt { get; private set; }
+    public DateTimeOffset? DeletedAt { get; private set; }
+
+    /// <summary>User ids mentioned (members only), comma separated, at most <see cref="Conversation.MaxMentions"/>.</summary>
+    public string MentionsCsv { get; private set; } = "";
+
+    /// <summary>The text folded for search (<see cref="ArabicText.Normalize"/>); empty once deleted.</summary>
+    public string SearchText { get; private set; } = "";
+
+    public bool IsDeleted => DeletedAt is not null;
+
+    public IReadOnlyList<string> Mentions => MentionsCsv.Length == 0 ? [] : MentionsCsv.Split(',');
+
+    /// <summary>Only the sender, only while not deleted, and only within <paramref name="window"/> of writing.</summary>
+    public void Edit(string by, string text, IReadOnlyList<string> mentions, DateTimeOffset now, TimeSpan window)
+    {
+        if (by != SenderId) throw new DomainException("Only the sender can edit a message.");
+        if (IsDeleted) throw new DomainException("A deleted message cannot be edited.");
+        if (now - CreatedAt > window) throw new DomainException($"A message can be edited for {window.TotalMinutes:0} minutes after it was written.");
+        var clean = text?.Trim() ?? "";
+        if (clean.Length == 0) throw new DomainException("A message cannot be empty.");
+        if (clean.Length > Conversation.TextMaxLength) throw new DomainException($"A message is at most {Conversation.TextMaxLength} characters.");
+        Text = clean;
+        MentionsCsv = string.Join(',', mentions);
+        SearchText = ArabicText.Normalize(clean);
+        EditedAt = now;
+    }
+
+    /// <summary>The sender, or the conversation's owner (<paramref name="byOwner"/>), removes the text.</summary>
+    public void Delete(string by, bool byOwner, DateTimeOffset now)
+    {
+        if (by != SenderId && !byOwner) throw new DomainException("Only the sender or the owner can delete a message.");
+        if (IsDeleted) return;
+        Text = "";
+        SearchText = "";
+        MentionsCsv = "";
+        DeletedAt = now;
+    }
 }

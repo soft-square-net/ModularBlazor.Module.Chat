@@ -138,4 +138,46 @@ public class ConversationHandlers
         (await handler.Handle(new GetMessagesQuery(1, null, null, 0), Ct)).Status.ShouldBe(ResultStatus.Invalid);
         (await handler.Handle(new GetMessagesQuery(1, null, null, 10), Ct)).Status.ShouldBe(ResultStatus.NotFound);
     }
+
+    [Fact]
+    public async Task JoiningAGroupLooksLikeAMissingChannel()
+    {
+        Stored(me: "c"); // a direct chat
+        var result = await new JoinChannelHandler(_chats, _access, _names, _live, _clock).Handle(new JoinChannelCommand(1), Ct);
+        result.Status.ShouldBe(ResultStatus.NotFound);
+    }
+
+    [Fact]
+    public async Task DeletingSomeoneElsesMessageInADirectChatIsRefused()
+    {
+        var chat = Stored(me: "b");
+        var message = chat.Post("a", "mine", _clock.Now);
+        _messages.FirstOrDefaultAsync(Arg.Any<ISpecification<Message>>(), Arg.Any<CancellationToken>()).Returns(message);
+
+        var handler = new DeleteMessageHandler(_chats, _messages, _access, _live, _clock);
+        await Should.ThrowAsync<DomainException>(async () => await handler.Handle(new DeleteMessageCommand(1, 1), Ct)); // 409 at the endpoint
+    }
+
+    [Fact]
+    public async Task EditingKeepsOnlyMembersAsMentions()
+    {
+        var chat = Stored(me: "a");
+        var message = chat.Post("a", "hello", _clock.Now);
+        _messages.FirstOrDefaultAsync(Arg.Any<ISpecification<Message>>(), Arg.Any<CancellationToken>()).Returns(message);
+
+        var handler = new EditMessageHandler(_chats, _messages, _access, Options.Create(new ChatOptions()), _live, _clock);
+        var result = await handler.Handle(new EditMessageCommand(1, 1, "hello @b @zzz", ["b", "zzz"]), Ct);
+
+        result.Value.MentionIds.ShouldBe(["b"]);
+        result.Value.EditedAt.ShouldNotBeNull();
+        chat.LastMessagePreview.ShouldBe("hello @b @zzz");
+    }
+
+    [Fact]
+    public async Task SearchNeedsTwoCharactersAfterFolding()
+    {
+        _access.UserId.Returns("a");
+        var handler = new SearchMessagesHandler(_reader, Substitute.For<IReadRepository<Message>>(), _access, Options.Create(new ChatOptions()));
+        (await handler.Handle(new SearchMessagesQuery("ـ ـ"), Ct)).Status.ShouldBe(ResultStatus.Invalid); // only tatweel
+    }
 }

@@ -21,6 +21,8 @@ public sealed class ConversationMember : EntityBase<int>, ITenantOwned
     /// <summary>The number of the last message this member has read; unread = the conversation's last number minus this.</summary>
     public long LastReadSeq { get; private set; }
 
+    internal void Promote() => Role = MemberRole.Owner;
+
     internal void ReadUpTo(long seq)
     {
         if (seq > LastReadSeq) LastReadSeq = seq;

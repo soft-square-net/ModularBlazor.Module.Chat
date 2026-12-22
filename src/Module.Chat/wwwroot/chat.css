@@ -39,3 +39,11 @@
 .ch-time { font-size: .75em; justify-self: end; }
 .ch-compose { display: flex; gap: 8px; align-items: flex-end; }
 .ch-input { flex: 1; min-inline-size: 0; resize: block; font: inherit; }
+
+/* T2 */
+.ch-tabs { display: flex; gap: 4px; border-block-end: 1px solid var(--mud-palette-lines-default); }
+.ch-titlebar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ch-title { margin: 0; }
+.ch-deleted { font-style: italic; opacity: .7; }
+.ch-actions { display: flex; gap: 4px; justify-self: end; }
+.ch-mention { max-inline-size: 9em; }

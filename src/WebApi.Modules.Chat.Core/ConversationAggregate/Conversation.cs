@@ -1,6 +1,7 @@
 namespace soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 
-public enum ConversationKind { Direct = 0, Group = 1 }
+/// <summary>Direct: two people. Group: private, by invitation of its owner. Channel: open, any member of the tenant may join.</summary>
+public enum ConversationKind { Direct = 0, Group = 1, Channel = 2 }
 
 public enum MemberRole { Member = 0, Owner = 1 }
 
@@ -18,6 +19,7 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     public const int PreviewLength = 100;
     public const int MaxGroupMembers = 200;
     public const int KeyMaxLength = 300;
+    public const int MaxMentions = 10;
 
     private readonly List<ConversationMember> _members = [];
 
@@ -71,12 +73,67 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         return chat;
     }
 
+    /// <summary>An open channel of the tenant: the creator owns it; others join on their own.</summary>
+    public static Conversation CreateChannel(string creator, string title, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(creator)) throw new DomainException("A channel needs its creator.");
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > TitleMaxLength)
+            throw new DomainException($"A channel needs a title (at most {TitleMaxLength} characters).");
+        var chat = new Conversation { Kind = ConversationKind.Channel, Title = title.Trim(), Key = $"c:{Guid.NewGuid():N}", CreatedBy = creator, CreatedAt = now };
+        chat._members.Add(new ConversationMember(creator, MemberRole.Owner, now));
+        return chat;
+    }
+
+    /// <summary>A member of the tenant joins an open channel (again is fine).</summary>
+    public void Join(string userId, DateTimeOffset now)
+    {
+        if (Kind != ConversationKind.Channel) throw new DomainException("Only an open channel can be joined; a group is by invitation.");
+        AddMemberCore(userId, now);
+    }
+
+    /// <summary>The owner adds people to a group or a channel. Direct chats keep their two people.</summary>
+    public void AddMembers(string by, IEnumerable<string> userIds, DateTimeOffset now)
+    {
+        if (Kind == ConversationKind.Direct) throw new DomainException("A direct chat has exactly two people.");
+        if (MemberOf(by)?.Role != MemberRole.Owner) throw new DomainException("Only the owner can add members.");
+        foreach (var id in userIds.Distinct(StringComparer.Ordinal)) AddMemberCore(id, now);
+    }
+
+    private void AddMemberCore(string userId, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(userId)) throw new DomainException("Choose a person.");
+        if (HasMember(userId)) return;
+        if (_members.Count >= MaxGroupMembers) throw new DomainException($"A conversation has at most {MaxGroupMembers} members.");
+        _members.Add(new ConversationMember(userId, MemberRole.Member, now));
+    }
+
+    /// <summary>
+    /// A member leaves a group or channel; their messages stay. When the owner leaves, the longest-standing member
+    /// becomes owner. Returns the removed member (to delete its row), or null if they were not a member.
+    /// </summary>
+    public ConversationMember? Leave(string userId)
+    {
+        if (Kind == ConversationKind.Direct) throw new DomainException("You cannot leave a direct chat.");
+        var member = MemberOf(userId);
+        if (member is null) return null;
+        _members.Remove(member);
+        if (member.Role == MemberRole.Owner && _members.Count > 0 && _members.All(m => m.Role != MemberRole.Owner))
+            _members.OrderBy(m => m.JoinedAt).ThenBy(m => m.UserId, StringComparer.Ordinal).First().Promote();
+        return member;
+    }
+
+    /// <summary>Keeps the list preview right when the newest message is edited or removed.</summary>
+    public void MessageChanged(Message message)
+    {
+        if (message.Seq == LastSeq) LastMessagePreview = message.IsDeleted ? "" : Preview(message.Text.Trim());
+    }
+
     public ConversationMember? MemberOf(string userId) => _members.Find(m => m.UserId == userId);
 
     public bool HasMember(string userId) => MemberOf(userId) is not null;
 
     /// <summary>Adds the sender's message as the next number; the sender has read up to it.</summary>
-    public Message Post(string sender, string text, DateTimeOffset now)
+    public Message Post(string sender, string text, DateTimeOffset now, IEnumerable<string>? mentions = null)
     {
         var member = MemberOf(sender) ?? throw new DomainException("Only a member can write in a conversation.");
         var clean = text?.Trim() ?? "";
@@ -87,7 +144,7 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         LastMessageAt = now;
         LastMessagePreview = Preview(clean);
         member.ReadUpTo(LastSeq);
-        return new Message(Id, LastSeq, sender, clean, now);
+        return new Message(Id, LastSeq, sender, clean, now, ValidMentions(mentions, sender));
     }
 
     /// <summary>Moves the member's read position forward (never back, never past the last message).</summary>
@@ -96,6 +153,10 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         var member = MemberOf(userId) ?? throw new DomainException("Only a member can read a conversation.");
         member.ReadUpTo(Math.Min(seq, LastSeq));
     }
+
+    /// <summary>The mentioned users that are members (others are dropped), at most <see cref="MaxMentions"/>, never the sender.</summary>
+    public IReadOnlyList<string> ValidMentions(IEnumerable<string>? mentions, string? sender = null) =>
+        [.. (mentions ?? []).Where(m => m != sender && HasMember(m)).Distinct(StringComparer.Ordinal).Take(MaxMentions)];
 
     public long UnreadFor(string userId) => MemberOf(userId) is { } m ? Math.Max(0, LastSeq - m.LastReadSeq) : 0;
 

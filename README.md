@@ -5,10 +5,12 @@ Chat between the users of a tenant, in Arabic and English (right-to-left and lef
 [Ardalis Clean Architecture](https://github.com/ardalis/CleanArchitecture) layers, generated from the
 `platform-module-ca` template.
 
-> **Status: phase T1 (same-tenant text chat).** Direct chats and private groups, numbered messages, history, unread
-> counts, read positions and live delivery on the user's own live topic. Channels, edit and delete, attachments, search
-> (T2), cross-tenant chat (T3), notifications and presence (T4) and audio/video calls (T5) come later. Design:
-> `chat-module-design.md` in the shared workspace.
+> **Status: phase T2 (channels, editing, mentions, search).** On top of T1 (direct chats, private groups, numbered
+> messages, unread, live delivery): open channels anyone in the tenant can join, owner-added members, leaving, editing
+> (15 minutes) and deleting messages (a tombstone stays), @mentions of members, and an Arabic-folded search over your own
+> conversations. **Not yet in T2:** attachments through Storage and the retention job (they need Storage's client package
+> and a background job: next). Cross-tenant chat (T3), notifications and presence (T4) and calls (T5) come later.
+> Design: `chat-module-design.md` in the shared workspace.
 
 ## Layout
 
@@ -40,7 +42,16 @@ and `chat.manage` (groups); none works while acting as another user.
 | `POST /conversations/{id}/read` `{ seq }` | `chat.read` | `MarkReadCommand`: moves my read position forward |
 | `GET /people?q=` | `chat.read` | `FindPeopleQuery`: tenant members by name |
 
-Live notices go to each member's own topic `user:{id}`: `chat.message`, `chat.read`, `chat.conversation`.
+| `GET /conversations/channels?q=` | `chat.read` | `ListChannelsQuery`: open channels, with whether I am in them |
+| `POST /conversations/channels` `{ title }` | `chat.manage` | `CreateChannelCommand`: an open channel I own; 201 |
+| `POST /conversations/{id}/join` | `chat.send` | `JoinChannelCommand`: join an open channel |
+| `POST /conversations/{id}/leave` | `chat.read` | `LeaveCommand`: leave a group or channel (an owner's role passes on) |
+| `POST /conversations/{id}/members` `{ userIds }` | `chat.manage` | `AddMembersCommand`: owner only (409 otherwise) |
+| `PUT /conversations/{id}/messages/{seq}` `{ text, mentionIds }` | `chat.send` | `EditMessageCommand`: the sender, within `Chat:EditWindowMinutes` (409 after) |
+| `DELETE /conversations/{id}/messages/{seq}` | `chat.send` | `DeleteMessageCommand`: the sender or the owner; leaves a tombstone |
+| `GET /search?q=&take=` | `chat.read` | `SearchMessagesQuery`: my own conversations only; folds Arabic (alef, ya, ta marbuta, diacritics, digits) |
+
+Live notices go to each member's own topic `user:{id}`: `chat.message`, `chat.message.changed`, `chat.read`, `chat.conversation`.
 
 Every call needs a signed-in caller in a tenant (`X-Tenant` header or the token's tenant). The setting
 `Chat:MaxPageSize` (default 100) caps the page size; change it on the Host Modules page.
