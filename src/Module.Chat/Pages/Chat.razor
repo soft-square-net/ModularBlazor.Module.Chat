@@ -1,0 +1,285 @@
+@page "/chat"
+@inherits ChatPageBase
+@implements IAsyncDisposable
+@inject AuthenticationStateProvider Auth
+@inject ILiveChannel Live
+
+@*
+  Chat, T1: the caller's conversations (direct chats and private groups) with unread counts, the messages of the open
+  one, a box to write, and a search to start a chat with a member of the organisation. New messages arrive live on the
+  user's own topic (user:{id}); a missed one is caught up with "messages after {seq}". Every text goes through L (Arabic
+  and English); message text and names are dir="auto", so an Arabic sentence with an English name reads correctly in
+  either direction; the layout uses logical properties (chat.css), so it mirrors in right-to-left.
+*@
+
+<PageTitle>@L["Chat"]</PageTitle>
+
+<div class="mud-container mn-page">
+  <header class="mn-header">
+    <div>
+      <h1 class="mud-typography mud-typography-h4">@L["Chat"]</h1>
+      <p class="mud-typography mud-typography-body1 mn-muted">@L["Talk to people in your organisation. Reading needs chat.read, writing chat.send, groups chat.manage."]</p>
+    </div>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 mn-error" role="alert">@Error</p>
+  }
+
+  <div class="ch-layout">
+    <aside class="mud-paper mud-elevation-1 ch-side" aria-label="@L["Conversations"]">
+      <form class="ch-find" @onsubmit="FindAsync" @onsubmit:preventDefault>
+        <label class="mud-input-label" for="ch-find">@L["Find a person"]</label>
+        <div class="ch-find-row">
+          <input id="ch-find" type="search" class="mud-input-slot" dir="auto" @bind="_query" placeholder="@L["at least 2 characters"]" />
+          <button type="submit" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" disabled="@Busy">@L["Search"]</button>
+        </div>
+      </form>
+
+      @if (_people is not null)
+      {
+        <ul class="ch-list ch-people">
+          @foreach (var person in _people)
+          {
+            <li>
+              <button type="button" class="ch-row" @onclick="() => StartDirectAsync(person.UserId)">
+                <span class="ch-name" dir="auto">@person.DisplayName</span>
+                <span class="mn-muted">@L["Chat"]</span>
+              </button>
+              <label class="ch-pick"><input type="checkbox" checked="@_picked.Contains(person.UserId)" @onchange="e => Pick(person.UserId, (bool)e.Value!)" />@L["Add to group"]</label>
+            </li>
+          }
+          @if (_people.Count == 0) { <li class="mn-muted ch-empty">@L["No one found."]</li> }
+        </ul>
+        @if (_picked.Count > 0)
+        {
+          <form class="ch-group" @onsubmit="CreateGroupAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label" for="ch-group">@L["Group name"] (@_picked.Count)</label>
+            <input id="ch-group" class="mud-input-slot" dir="auto" maxlength="120" @bind="_groupTitle" required />
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Create group"]</button>
+          </form>
+        }
+      }
+
+      <ul class="ch-list">
+        @foreach (var chat in _chats)
+        {
+          <li>
+            <button type="button" class="ch-row @(chat.Id == _current?.Id ? "ch-active" : "")" @onclick="() => OpenAsync(chat.Id)">
+              <span class="ch-name" dir="auto">@TitleOf(chat)</span>
+              @if (chat.Unread > 0) { <span class="ch-badge" aria-label="@L["Unread"]">@chat.Unread</span> }
+              <span class="ch-preview mn-muted" dir="auto">@chat.LastMessagePreview</span>
+            </button>
+          </li>
+        }
+        @if (_chats.Count == 0 && _loaded) { <li class="mn-muted ch-empty">@L["No conversations yet. Find a person to start one."]</li> }
+      </ul>
+    </aside>
+
+    <section class="mud-paper mud-elevation-1 ch-main" aria-live="polite">
+      @if (_current is null)
+      {
+        <p class="mn-muted ch-empty">@L["Choose a conversation."]</p>
+      }
+      else
+      {
+        <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@TitleOf(_current)</h2>
+        @if (_hasMore)
+        {
+          <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="LoadOlderAsync" disabled="@Busy">@L["Older messages"]</button>
+        }
+        <ol class="ch-messages">
+          @foreach (var message in _messages)
+          {
+            var mine = message.SenderId == _me;
+            <li class="ch-message @(mine ? "ch-mine" : "ch-theirs")">
+              @if (!mine && _current.Kind == "group") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
+              <span class="ch-text" dir="auto">@message.Text</span>
+              <time class="ch-time mn-muted" datetime="@message.CreatedAt.ToString("O")">@When(message.CreatedAt)</time>
+            </li>
+          }
+        </ol>
+        <form class="ch-compose" @onsubmit="SendAsync" @onsubmit:preventDefault>
+          <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
+                    @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
+          <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || string.IsNullOrWhiteSpace(_draft))">@L["Send"]</button>
+        </form>
+      }
+    </section>
+  </div>
+</div>
+
+@code {
+  private const int PageSize = 50;
+
+  private List<ConversationDto> _chats = [];
+  private ConversationDto? _current;
+  private List<MessageDto> _messages = [];
+  private bool _hasMore, _loaded, _disposed;
+  private string? _me;
+  private string _query = "", _draft = "", _groupTitle = "";
+  private List<PersonDto>? _people;
+  private readonly HashSet<string> _picked = [];
+  private IAsyncDisposable? _subscription;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    _me = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
+    await RunAsync(LoadChatsAsync);
+    _loaded = true;
+    await SubscribeAsync();
+    StateHasChanged();
+  }
+
+  private async Task LoadChatsAsync() => _chats = [.. await Api.ListConversationsAsync()];
+
+  private async Task SubscribeAsync()
+  {
+    if (_me is null) return;
+    try
+    {
+      _subscription = await Live.SubscribeAsync($"user:{_me}", OnLiveAsync, options: new LiveSubscribeOptions
+      {
+        OnResync = _ => CatchUpAsync() // after a gap or a reconnect: read what was missed
+      });
+    }
+    catch (LiveSubscriptionException)
+    {
+      // Refused (no live hub): the list refreshes when the user acts.
+    }
+  }
+
+  private sealed record LiveNotice(int ConversationId, long Seq);
+
+  private async Task OnLiveAsync(LiveMessage message)
+  {
+    if (_disposed) return;
+    var notice = message.Read<LiveNotice>();
+    if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
+    else await RefreshListAsync();
+    await InvokeAsync(StateHasChanged);
+  }
+
+  private async Task RefreshListAsync()
+  {
+    try { await LoadChatsAsync(); if (_current is not null) _current = _chats.FirstOrDefault(c => c.Id == _current.Id) ?? _current; }
+    catch (Exception) when (!_disposed) { /* the next action shows the error */ }
+  }
+
+  /// <summary>Reads the messages after the last one shown, marks them read, refreshes the list.</summary>
+  private async Task CatchUpAsync()
+  {
+    try
+    {
+      if (_current is not null)
+      {
+        var after = _messages.Count == 0 ? 0 : _messages[^1].Seq;
+        var page = await Api.GetMessagesAsync(_current.Id, after, null, PageSize);
+        _messages.AddRange(page.Items);
+        if (page.Items.Count > 0) await Api.MarkReadAsync(_current.Id, new ReadUpTo { Seq = _messages[^1].Seq });
+      }
+      await RefreshListAsync();
+      await InvokeAsync(StateHasChanged);
+    }
+    catch (Exception) when (!_disposed) { }
+  }
+
+  private async Task OpenAsync(int id)
+  {
+    _current = _chats.FirstOrDefault(c => c.Id == id);
+    _messages = [];
+    _hasMore = false;
+    await RunAsync(async () =>
+    {
+      var page = await Api.GetMessagesAsync(id, null, null, PageSize);
+      _messages = [.. page.Items];
+      _hasMore = page.HasMore;
+      if (_messages.Count > 0) await Api.MarkReadAsync(id, new ReadUpTo { Seq = _messages[^1].Seq });
+      await LoadChatsAsync();
+      _current = _chats.FirstOrDefault(c => c.Id == id) ?? _current;
+    });
+  }
+
+  private async Task LoadOlderAsync()
+  {
+    if (_current is null || _messages.Count == 0) return;
+    var id = _current.Id;
+    await RunAsync(async () =>
+    {
+      var page = await Api.GetMessagesAsync(id, null, _messages[0].Seq, PageSize);
+      _messages.InsertRange(0, page.Items);
+      _hasMore = page.HasMore;
+    });
+  }
+
+  private async Task OnKeyAsync(KeyboardEventArgs e)
+  {
+    if (e is { Key: "Enter", ShiftKey: false, CtrlKey: true }) await SendAsync();
+  }
+
+  private async Task SendAsync()
+  {
+    if (_current is null || string.IsNullOrWhiteSpace(_draft)) return;
+    var id = _current.Id;
+    var text = _draft;
+    var sent = await RunAsync(async () => _messages.Add(await PostAsync(id, text)), toast: false);
+    if (sent) { _draft = ""; await RefreshListAsync(); }
+  }
+
+  private async Task<MessageDto> PostAsync(int id, string text)
+  {
+    try { return await Api.SendMessageAsync(id, new NewMessage { Text = text }); }
+    catch (ChatApiException ex) when (ex.StatusCode == 409)
+    {
+      // Two messages took the same number: send once more.
+      return await Api.SendMessageAsync(id, new NewMessage { Text = text });
+    }
+  }
+
+  private async Task FindAsync()
+  {
+    var q = _query.Trim();
+    if (q.Length < 2) { await MudTail.ToastAsync(L["Type at least 2 characters to search."], "warning"); return; }
+    await RunAsync(async () => _people = [.. await Api.FindPeopleAsync(q, 20)]);
+  }
+
+  private async Task StartDirectAsync(string userId) =>
+    await RunAsync(async () =>
+    {
+      var started = await Api.StartDirectAsync(new NewDirect { UserId = userId });
+      _people = null;
+      _query = "";
+      await LoadChatsAsync();
+      await OpenAsync(started.Conversation.Id);
+    });
+
+  private void Pick(string userId, bool on)
+  {
+    if (on) _picked.Add(userId); else _picked.Remove(userId);
+  }
+
+  private async Task CreateGroupAsync() =>
+    await RunAsync(async () =>
+    {
+      var group = await Api.CreateGroupAsync(new NewGroup { Title = _groupTitle.Trim(), MemberIds = [.. _picked] });
+      _picked.Clear();
+      _groupTitle = "";
+      _people = null;
+      await LoadChatsAsync();
+      await OpenAsync(group.Id);
+    });
+
+  /// <summary>A direct chat is titled with the other person; a group with its name.</summary>
+  private string TitleOf(ConversationDto chat) =>
+    chat.Kind == "group" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
+
+  private string NameOf(string userId) => _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
+
+  public async ValueTask DisposeAsync()
+  {
+    _disposed = true;
+    if (_subscription is not null) await _subscription.DisposeAsync();
+  }
+}

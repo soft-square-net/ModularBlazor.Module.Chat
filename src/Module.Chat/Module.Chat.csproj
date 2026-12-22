@@ -2,8 +2,8 @@
   <Sdk Name="soft.square.net.ModularBlazor.Module.Sdk" />
 
   <!--
-    The Blazor client module of Chat, loaded by ModularBlazor.BlzWebClient: the Notes page (list, search, add,
-    edit, delete) over the module's API.
+    The Blazor client module of Chat, loaded by ModularBlazor.BlzWebClient: the Chat page (conversations,
+    messages, search for people) over the module's API.
 
     Shipped as soft.square.net.Module.Chat.dll alone (the client part of the module). The API client is its own
     hidden client module (WebApi.Modules.Chat.Client, listed in Dependencies): referenced here to compile, never
@@ -13,6 +13,8 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" PrivateAssets="all" />
+    <!-- IStringLocalizer<T>: the host provides it (and reads this module's i18n/{culture}.json). -->
+    <PackageReference Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.*" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.*" PrivateAssets="all" />
     <ProjectReference Include="..\WebApi.Modules.Chat.Client\WebApi.Modules.Chat.Client.csproj" Private="false" />
   </ItemGroup>

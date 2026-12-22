@@ -2,16 +2,19 @@ namespace soft.square.net.WebApi.Modules.Chat.UseCases;
 
 /// <summary>
 /// The module's permissions, named <c>&lt;module&gt;.&lt;action&gt;</c>. Declare every permission the module uses (the
-/// manifest lists <see cref="All"/>); activation fails on an undeclared one. Admins grant them per tenant.
+/// manifest lists <see cref="All"/>); activation fails on an undeclared one. Admins grant them per tenant. Nobody reads
+/// or writes chat while acting as another user (<see cref="PermissionDefinition.BlockedWhileActing"/>).
 /// </summary>
 public static class ChatPermissions
 {
     public const string Read = "chat.read";
-    public const string Write = "chat.write";
+    public const string Send = "chat.send";
+    public const string Manage = "chat.manage";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
-        new(Read, "Read and search notes."),
-        new(Write, "Create, edit and delete notes.")
+        new(Read, "Read your conversations and find people to chat with.") { BlockedWhileActing = true },
+        new(Send, "Start chats and write messages.") { BlockedWhileActing = true },
+        new(Manage, "Create groups.") { BlockedWhileActing = true }
     ];
 }

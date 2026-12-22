@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using soft.square.net.WebApi.Modules.Chat.Infrastructure;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web.Configurations;
 
@@ -14,6 +15,8 @@ public static class ServiceConfigs
     {
         services.Configure<ChatOptions>(settings.GetSection("Chat"));
         services.AddInfrastructureServices();
+        services.AddScoped<ChatNames>();
+        services.AddScoped<ChatLive>();
 
         // Services shared by several use cases go here (AddScoped<...>()); handlers themselves need no registration.
 

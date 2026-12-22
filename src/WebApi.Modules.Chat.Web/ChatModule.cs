@@ -15,7 +15,7 @@ public sealed class ChatModule : IRuntimeModule
 {
     public ModuleManifest Manifest { get; } = new("chat", "Chat", "0.1.0", "chat")
     {
-        Description = "Chat between the users of a tenant (and, later, with users of other tenants), in Arabic and English. T0: scaffold from the template; the example Notes feature is replaced in T1.",
+        Description = "Chat between the users of a tenant, in Arabic and English: direct chats and private groups, unread counts, live delivery. Cross-tenant chat and calls come in later phases.",
         DefaultSettings = new Dictionary<string, string?> { ["Chat:MaxPageSize"] = "100" },
         Permissions = ChatPermissions.All
     };
