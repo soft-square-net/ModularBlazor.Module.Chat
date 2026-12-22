@@ -40,6 +40,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Pos
                     b.Property<int>("Peak")
                         .HasColumnType("integer");
 
+                    b.Property<int>("Present")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 

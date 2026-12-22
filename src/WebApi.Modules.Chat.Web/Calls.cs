@@ -83,7 +83,7 @@ public sealed class CallWebhook : IEndpoint
         try { root = System.Text.Json.JsonDocument.Parse(body).RootElement; }
         catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
         var name = root.TryGetProperty("event", out var e) ? e.GetString() : null;
-        if (name is not ("room_started" or "participant_joined" or "room_finished")) return Results.Ok();
+        if (name is not ("room_started" or "participant_joined" or "participant_left" or "room_finished")) return Results.Ok();
         if (!root.TryGetProperty("room", out var room) || LiveKit.ParseRoom(room.TryGetProperty("name", out var n) ? n.GetString() : null) is not { } parsed) return Results.Ok();
         if (tenants.Find(parsed.Tenant) is not { IsActive: true } tenant) return Results.Ok();
 

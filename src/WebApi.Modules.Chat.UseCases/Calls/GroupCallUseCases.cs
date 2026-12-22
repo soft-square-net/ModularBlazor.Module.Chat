@@ -58,7 +58,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
 }
 
 /// <summary>What the media server's webhook told us (internal: the endpoint checks the signature first, then runs this in the room's tenant).</summary>
-/// <param name="Event">room_started, participant_joined or room_finished.</param>
+/// <param name="Event">room_started, participant_joined, participant_left or room_finished.</param>
 public sealed record RecordCallEventCommand(string Event, int ConversationId, string? UserId, int InRoom, DateTimeOffset At) : ICommand<Result>;
 
 public sealed class RecordCallEventHandler(IRepository<CallRecord> calls, IReadRepository<Conversation> chats) : ICommandHandler<RecordCallEventCommand, Result>
@@ -76,6 +76,10 @@ public sealed class RecordCallEventHandler(IRepository<CallRecord> calls, IReadR
             case "participant_joined" when command.UserId is { Length: > 0 } user:
                 if (open is null) { open = new CallRecord(chat.Id, command.At); await calls.AddAsync(open, ct); }
                 open.Joined(user, command.InRoom);
+                await calls.UpdateAsync(open, ct);
+                break;
+            case "participant_left" when open is not null:
+                open.Left();
                 await calls.UpdateAsync(open, ct);
                 break;
             case "room_finished" when open is not null:

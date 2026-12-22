@@ -172,6 +172,29 @@ public class GroupCallHandlers
     }
 
     [Fact]
+    public async Task ThePeakIsCountedFromJoinsAndLeavesWhenTheServerReportsNoCount()
+    {
+        // The media server's webhook leaves its own participant count out (0), as seen live: the module counts people itself.
+        var chat = Group();
+        var handler = new RecordCallEventHandler(_calls, _chats);
+        var record = new CallRecord(chat.Id, _clock.Now);
+        _calls.FirstOrDefaultAsync(Arg.Any<ISpecification<CallRecord>>(), Arg.Any<CancellationToken>()).Returns(record);
+
+        await handler.Handle(new RecordCallEventCommand("participant_joined", chat.Id, "u1", 0, _clock.Now), Ct);
+        record.Peak.ShouldBe(1);
+        await handler.Handle(new RecordCallEventCommand("participant_joined", chat.Id, "u2", 0, _clock.Now), Ct);
+        await handler.Handle(new RecordCallEventCommand("participant_left", chat.Id, "u1", 0, _clock.Now), Ct);
+        await handler.Handle(new RecordCallEventCommand("participant_joined", chat.Id, "u3", 0, _clock.Now), Ct);
+
+        record.Peak.ShouldBe(2);
+        record.Present.ShouldBe(2);
+        await handler.Handle(new RecordCallEventCommand("participant_left", chat.Id, "u2", 0, _clock.Now), Ct);
+        await handler.Handle(new RecordCallEventCommand("participant_left", chat.Id, "u3", 0, _clock.Now), Ct);
+        await handler.Handle(new RecordCallEventCommand("participant_left", chat.Id, "u3", 0, _clock.Now), Ct); // a repeat never goes below zero
+        record.Present.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task EventsOfADirectChatOrAnUnknownChatAreIgnored()
     {
         _chats.FirstOrDefaultAsync(Arg.Any<ISpecification<Conversation>>(), Arg.Any<CancellationToken>()).Returns((Conversation?)null);

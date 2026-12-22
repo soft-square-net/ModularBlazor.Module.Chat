@@ -25,11 +25,18 @@ public sealed class CallRecord : AggregateRoot<int>, ITenantOwned
     /// <summary>The most people in the room at once.</summary>
     public int Peak { get; private set; }
 
-    public void Joined(string userId, int inRoom)
+    /// <summary>People in the room now, counted from the join and leave events (the media server's own count in its webhook is not reliable).</summary>
+    public int Present { get; private set; }
+
+    public void Joined(string userId, int reported)
     {
         StartedBy ??= userId;
-        if (inRoom > Peak) Peak = inRoom;
+        Present++;
+        var now = Math.Max(Present, reported);
+        if (now > Peak) Peak = now;
     }
+
+    public void Left() { if (Present > 0) Present--; }
 
     public void Ended(DateTimeOffset at) => EndedAt ??= at < StartedAt ? StartedAt : at;
 }

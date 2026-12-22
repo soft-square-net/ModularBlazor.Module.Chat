@@ -39,6 +39,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.Property<int>("Peak")
                         .HasColumnType("NUMBER(10)");
 
+                    b.Property<int>("Present")
+                        .HasColumnType("NUMBER(10)");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
