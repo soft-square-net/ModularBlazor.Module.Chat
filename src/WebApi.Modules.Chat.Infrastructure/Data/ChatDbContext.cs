@@ -20,6 +20,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> Members => Set<ConversationMember>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<ChatNotice> Notices => Set<ChatNotice>();
     public DbSet<ChatProfile> Profiles => Set<ChatProfile>();
     public DbSet<ExternalPolicy> ExternalPolicies => Set<ExternalPolicy>();
     public DbSet<ExternalInvitation> ExternalInvitations => Set<ExternalInvitation>();

@@ -483,6 +483,31 @@
         }
       }
     },
+    "/api/chat/conversations/{id}/typing": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "operationId": "Chat_Typing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/chat/people": {
       "get": {
         "tags": [
@@ -753,6 +778,115 @@
         }
       }
     },
+    "/api/chat/activity/badge": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_GetBadge",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/activity/notices": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_ListNotices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NoticeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/activity/heartbeat": {
+      "post": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_Heartbeat",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/activity/presence": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_GetPresence",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/system/messages": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "Chat_PostSystemMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemMessageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/search": {
       "get": {
         "tags": [
@@ -797,6 +931,28 @@
   },
   "components": {
     "schemas": {
+      "BadgeDto": {
+        "required": [
+          "count",
+          "conversations",
+          "invitations"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "conversations": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "invitations": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChannelDto": {
         "required": [
           "id",
@@ -901,6 +1057,11 @@
               "null",
               "string"
             ]
+          },
+          "peerLastReadSeq": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -1243,6 +1404,28 @@
           }
         }
       },
+      "NoticeDto": {
+        "required": [
+          "conversationId",
+          "unread",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PersonDto": {
         "required": [
           "userId",
@@ -1326,6 +1509,21 @@
             "type": "boolean"
           }
         }
+      },
+      "SystemMessageBody": {
+        "required": [
+          "channel",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -1366,6 +1564,12 @@
     },
     {
       "name": "External"
+    },
+    {
+      "name": "Activity"
+    },
+    {
+      "name": "System"
     },
     {
       "name": "Search"

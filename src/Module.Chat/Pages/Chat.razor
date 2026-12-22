@@ -170,12 +170,22 @@
       }
       else
       {
+      @if (_notices.Count > 0)
+      {
+        <ul class="ch-list ch-notices" aria-label="@L["Waiting for you"]">
+          @foreach (var notice in _notices.Where(n => _chats.Any(c => c.Id == n.ConversationId)))
+          {
+            var noticed = _chats.First(c => c.Id == notice.ConversationId);
+            <li><button type="button" class="ch-row ch-notice" @onclick="() => OpenAsync(noticed.Id)"><span class="ch-name" dir="auto">@TitleOf(noticed)</span><span class="mn-muted">@L["Waiting for you"] · @notice.Unread</span></button></li>
+          }
+        </ul>
+      }
       <ul class="ch-list">
         @foreach (var chat in _chats)
         {
           <li>
             <button type="button" class="ch-row @(chat.Id == _current?.Id ? "ch-active" : "")" @onclick="() => OpenAsync(chat.Id)">
-              <span class="ch-name" dir="auto">@(chat.Kind == "external" ? "\u2197 " : "")@TitleOf(chat)</span>
+              <span class="ch-name" dir="auto">@(chat.Kind == "external" ? "\u2197 " : "")@TitleOf(chat)@if (IsOnline(chat)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</span>
               @if (chat.Unread > 0) { <span class="ch-badge" aria-label="@L["Unread"]">@chat.Unread</span> }
               <span class="ch-preview mn-muted" dir="auto">@chat.LastMessagePreview</span>
             </button>
@@ -194,7 +204,7 @@
       else
       {
         <div class="ch-titlebar">
-          <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)</h2>
+          <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)@if (IsOnline(_current)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</h2>
           @if (_current.Kind is "group" or "channel")
           {
             <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="LeaveAsync" disabled="@Busy">@L["Leave"]</button>
@@ -209,7 +219,7 @@
           {
             var mine = message.SenderId == _me;
             <li class="ch-message @(mine ? "ch-mine" : "ch-theirs")">
-              @if (!mine && _current.Kind is "group" or "channel") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
+              @if (!mine && (_current.Kind is "group" or "channel")) { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
               @if (message.Deleted)
               {
                 <span class="ch-text ch-deleted">@L["This message was deleted."]</span>
@@ -226,6 +236,7 @@
               {
                 <span class="ch-text" dir="auto">@message.Text</span>
               }
+              @if (mine && !message.Deleted && _current.Kind == "direct" && message.Seq <= (_current.PeerLastReadSeq ?? 0)) { <span class="ch-seen" title="@L["Seen"]" aria-label="@L["Seen"]">&#10003;&#10003;</span> }
               @if (!message.Deleted && message.Attachments.Count > 0)
               {
                 <ul class="ch-files">
@@ -246,6 +257,7 @@
             </li>
           }
         </ol>
+        @if (TypingNames() is { Length: > 0 } typing) { <p class="ch-typing mn-muted" role="status" dir="auto">@typing @L["is typing…"]</p> }
         <form class="ch-compose" @onsubmit="SendAsync" @onsubmit:preventDefault>
           @if (_current.Members.Count > 2)
           {
@@ -262,7 +274,7 @@
           <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Attach files"]" title="@(Dialogs.IsAvailable("Module.Storage/pick-files") ? L["Attach files"] : L["Files are not available: the Storage module is not installed."])" @onclick="AttachAsync" disabled="@(Busy || !Dialogs.IsAvailable("Module.Storage/pick-files"))">&#128206;</button>
           }
           <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
-                    @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
+                    @bind="Draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
           <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || (string.IsNullOrWhiteSpace(_draft) && _draftFiles.Count == 0))">@L["Send"]</button>
         </form>
         @if (_draftFiles.Count > 0)
@@ -287,12 +299,18 @@
   private List<MessageDto> _messages = [];
   private bool _hasMore, _loaded, _disposed;
   private string? _me;
-  private string _query = "", _draft = "", _groupTitle = "";
+  private string _query = "", _groupTitle = "";
   private List<PersonDto>? _people;
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
   private const string Accept = "accept", Decline = "decline", Block = "block";
   private bool _showChannels, _showExternal;
+  private HashSet<string> _online = [];
+  private List<NoticeDto> _notices = [];
+  private readonly Dictionary<string, DateTimeOffset> _typingUntil = []; // "conversation:user" -> until when
+  private DateTimeOffset _lastTypingSent;
+  private System.Threading.Timer? _beat;
+  private string _draftText = "";
   private ChatProfileDto? _profile;
   private ExternalPolicyDto? _policy;
   private List<InvitationDto> _invitations = [];
@@ -315,10 +333,15 @@
     await RunAsync(LoadChatsAsync);
     _loaded = true;
     await SubscribeAsync();
+    _beat = new System.Threading.Timer(_ => _ = BeatAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(30));
     StateHasChanged();
   }
 
-  private async Task LoadChatsAsync() => _chats = [.. await Api.ListConversationsAsync()];
+  private async Task LoadChatsAsync()
+  {
+    _chats = [.. await Api.ListConversationsAsync()];
+    try { _notices = [.. await Api.ListNoticesAsync()]; } catch (Exception) when (!_disposed) { _notices = []; }
+  }
 
   private async Task SubscribeAsync()
   {
@@ -337,12 +360,24 @@
   }
 
   private sealed record LiveNotice(int ConversationId, long Seq);
+  private sealed record LivePeer(int ConversationId, string UserId, long Seq);
 
   private async Task OnLiveAsync(LiveMessage message)
   {
     if (_disposed) return;
     var notice = message.Read<LiveNotice>();
-    if (message.Type == "chat.invitation") { if (_showExternal) await LoadInvitationsAsync(); }
+    if (message.Type == "chat.typing" && message.Read<LivePeer>() is { } typing)
+    {
+      _typingUntil[$"{typing.ConversationId}:{typing.UserId}"] = DateTimeOffset.UtcNow.AddSeconds(5);
+      _ = Task.Delay(5200).ContinueWith(_ => InvokeAsync(StateHasChanged), TaskScheduler.Default);
+    }
+    else if (message.Type == "chat.peer-read" && message.Read<LivePeer>() is { } peer)
+    {
+      var at = _chats.FindIndex(c => c.Id == peer.ConversationId);
+      if (at >= 0) _chats[at].PeerLastReadSeq = Math.Max(_chats[at].PeerLastReadSeq ?? 0, peer.Seq);
+      if (_current?.Id == peer.ConversationId) _current.PeerLastReadSeq = Math.Max(_current.PeerLastReadSeq ?? 0, peer.Seq);
+    }
+    else if (message.Type == "chat.invitation") { if (_showExternal) await LoadInvitationsAsync(); }
     else if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
     else if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
     else await RefreshListAsync();
@@ -424,6 +459,54 @@
       _messages.InsertRange(0, page.Items);
       _hasMore = page.HasMore;
     });
+  }
+
+  // The draft, as a property: each change tells the other members "typing", at most once every 3 seconds.
+  private string _draft
+  {
+    get => _draftText;
+    set => _draftText = value;
+  }
+
+  private string Draft
+  {
+    get => _draftText;
+    set
+    {
+      _draftText = value;
+      if (_current is { } chat && !string.IsNullOrWhiteSpace(value) && DateTimeOffset.UtcNow - _lastTypingSent > TimeSpan.FromSeconds(3))
+      {
+        _lastTypingSent = DateTimeOffset.UtcNow;
+        _ = SendTypingAsync(chat.Id);
+      }
+    }
+  }
+
+  private async Task SendTypingAsync(int id)
+  {
+    try { await Api.TypingAsync(id); }
+    catch (Exception) when (!_disposed) { /* typing is best effort */ }
+  }
+
+  private string TypingNames()
+  {
+    if (_current is null) return "";
+    var now = DateTimeOffset.UtcNow;
+    return string.Join(", ", _typingUntil.Where(t => t.Value > now && t.Key.StartsWith(_current.Id + ":")).Select(t => NameOf(t.Key[(t.Key.IndexOf(':') + 1)..])));
+  }
+
+  private bool IsOnline(ConversationDto chat) => chat.Kind == "direct" && chat.Members.FirstOrDefault(m => m.UserId != _me) is { } peer && _online.Contains(peer.UserId);
+
+  private async Task BeatAsync()
+  {
+    if (_disposed) return;
+    try
+    {
+      await Api.HeartbeatAsync();
+      _online = [.. await Api.GetPresenceAsync()];
+      await InvokeAsync(StateHasChanged);
+    }
+    catch (Exception) when (!_disposed) { /* presence is best effort */ }
   }
 
   private async Task OnKeyAsync(KeyboardEventArgs e)
@@ -689,11 +772,12 @@
   private string TitleOf(ConversationDto chat) =>
     chat.Kind == "external" ? chat.PeerName ?? "" : chat.Kind != "direct" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
 
-  private string NameOf(string userId) => _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
+  private string NameOf(string userId) => userId == "system" ? L["System"].Value : _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
 
   public async ValueTask DisposeAsync()
   {
     _disposed = true;
+    if (_beat is not null) await _beat.DisposeAsync();
     if (_subscription is not null) await _subscription.DisposeAsync();
   }
 }

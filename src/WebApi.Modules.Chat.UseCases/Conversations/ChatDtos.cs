@@ -7,12 +7,13 @@ public sealed record MemberDto(string UserId, string DisplayName, string Role);
 /// <summary>A conversation as one member sees it; <see cref="Unread"/> and <see cref="MyLastReadSeq"/> are theirs.</summary>
 public sealed record ConversationDto(
     int Id, string Kind, string? Title, IReadOnlyList<MemberDto> Members, long LastSeq,
-    DateTimeOffset? LastMessageAt, string LastMessagePreview, long MyLastReadSeq, long Unread, string? PeerName = null)
+    DateTimeOffset? LastMessageAt, string LastMessagePreview, long MyLastReadSeq, long Unread, string? PeerName = null, long PeerLastReadSeq = 0)
 {
     public static ConversationDto From(Conversation c, string me, IReadOnlyDictionary<string, string> names) =>
         new(c.Id, c.Kind.ToString().ToLowerInvariant(), c.Title,
             [.. c.Members.Select(m => new MemberDto(m.UserId, names.GetValueOrDefault(m.UserId, m.UserId), m.Role.ToString().ToLowerInvariant()))],
-            c.LastSeq, c.LastMessageAt, c.LastMessagePreview, c.MemberOf(me)?.LastReadSeq ?? 0, c.UnreadFor(me), c.PeerName);
+            c.LastSeq, c.LastMessageAt, c.LastMessagePreview, c.MemberOf(me)?.LastReadSeq ?? 0, c.UnreadFor(me), c.PeerName,
+            c.Kind == ConversationKind.Direct ? c.Members.FirstOrDefault(m => m.UserId != me)?.LastReadSeq ?? 0 : 0);
 }
 
 /// <summary>A deleted message keeps its number and sender but has no text (<see cref="Deleted"/>).</summary>

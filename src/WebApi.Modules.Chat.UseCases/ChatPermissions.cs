@@ -10,11 +10,13 @@ public static class ChatPermissions
     public const string Read = "chat.read";
     public const string Send = "chat.send";
     public const string Manage = "chat.manage";
+    public const string System = "chat.system";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
         new(Read, "Read your conversations and find people to chat with.") { BlockedWhileActing = true },
         new(Send, "Start chats and write messages.") { BlockedWhileActing = true },
-        new(Manage, "Create groups.") { BlockedWhileActing = true }
+        new(Manage, "Create groups.") { BlockedWhileActing = true },
+        new(System, "Write system messages into channels and groups (for workflows and services).") { BlockedWhileActing = true }
     ];
 }

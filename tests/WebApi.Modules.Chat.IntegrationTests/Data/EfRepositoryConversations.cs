@@ -274,4 +274,41 @@ public sealed class EfRepositoryConversations : IDisposable
         (await new EfRepository<Message>(check).ListAsync(new PendingExternalMessagesSpec(10), Ct)).ShouldBeEmpty();
         acmeChat.ShouldBeGreaterThan(0);
     }
+
+    [Fact]
+    public async Task NoticesAreStoredOnePerPersonAndChatAndTheUnreadSpecFindsOnlyChatsWithSomethingUnread()
+    {
+        int unreadId, readId;
+        await using (var context = _database.For("acme"))
+        {
+            var unread = Conversation.CreateChannel("a", "News", Now);
+            unread.Join("b", Now);
+            unreadId = (await new EfRepository<Conversation>(context).AddAsync(unread, Ct)).Id;
+            await new EfRepository<Message>(context).AddAsync(unread.Post("a", "salam", Now), Ct);
+            var read = Conversation.StartDirect("a", "c", Now);
+            readId = (await new EfRepository<Conversation>(context).AddAsync(read, Ct)).Id;
+            await new EfRepository<ChatNotice>(context).AddAsync(new ChatNotice("b", unreadId, 1, 1, Now), Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var found = await new EfRepository<Conversation>(context).ListAsync(new ConversationsWithUnreadSpec(10), Ct);
+            found.Select(c => c.Id).ShouldBe([unreadId]);
+            found.ShouldNotContain(c => c.Id == readId);
+
+            var notice = (await new EfRepository<ChatNotice>(context).FirstOrDefaultAsync(new NoticeOfSpec("b", unreadId), Ct))!;
+            notice.Update(2, 2);
+            notice.MarkMailed(Now);
+            await new EfRepository<ChatNotice>(context).UpdateAsync(notice, Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var notice = (await new EfRepository<ChatNotice>(context).ListAsync(new NoticesOfSpec("b"), Ct)).Single();
+            (notice.Seq, notice.Unread).ShouldBe((2L, 2L));
+            notice.MailedAt.ShouldNotBeNull();
+            (await new EfRepository<ChatNotice>(context).ListAsync(new AllNoticesSpec([unreadId]), Ct)).Count.ShouldBe(1);
+            await new EfRepository<ChatNotice>(context).DeleteAsync(notice, Ct);
+        }
+        await using var other = _database.For("globex");
+        (await new EfRepository<ChatNotice>(other).ListAsync(new NoticesOfSpec("b"), Ct)).ShouldBeEmpty();
+    }
 }

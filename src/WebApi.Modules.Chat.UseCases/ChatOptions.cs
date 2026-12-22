@@ -14,4 +14,16 @@ public sealed class ChatOptions
 
     /// <summary>How often the retention job runs.</summary>
     public TimeSpan RetentionInterval { get; set; } = TimeSpan.FromHours(6);
+
+    /// <summary>Minutes a chat's newest message stays unread before the notice job makes a notice for the person.</summary>
+    public int NoticeAfterMinutes { get; set; } = 10;
+
+    /// <summary>How often the notice job runs; zero or less switches notices (and the mail digest) off.</summary>
+    public TimeSpan NoticeInterval { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Mail people about their new notices, one mail per person per pass (members can still switch the kind off in their mail choices). Off by default.</summary>
+    public bool MailDigest { get; set; }
+
+    /// <summary>Seconds a heartbeat keeps a person "online".</summary>
+    public int PresenceSeconds { get; set; } = 75;
 }

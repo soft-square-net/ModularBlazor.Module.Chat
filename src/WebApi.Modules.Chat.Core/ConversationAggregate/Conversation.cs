@@ -97,6 +97,24 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         return chat;
     }
 
+    /// <summary>The sender of messages a workflow or the system writes into a channel or group (no person).</summary>
+    public const string SystemSenderId = "system";
+
+    /// <summary>
+    /// A message from the system (for example an Elsa workflow: "Post X was published"): only into a channel or group, never a
+    /// direct or external chat. It takes the next number and counts as unread for every member; nobody's read position moves.
+    /// </summary>
+    public Message PostSystem(string text, DateTimeOffset now)
+    {
+        if (Kind is not (ConversationKind.Channel or ConversationKind.Group)) throw new DomainException("The system writes only into channels and groups.");
+        var clean = text?.Trim() ?? "";
+        if (clean.Length is 0 or > TextMaxLength) throw new DomainException($"A message is 1 to {TextMaxLength} characters.");
+        LastSeq++;
+        LastMessageAt = now;
+        LastMessagePreview = Preview(clean);
+        return new Message(Id, LastSeq, SystemSenderId, clean, now, [], []);
+    }
+
     public static string ExternalKey(string pairId) => $"x:{pairId}";
 
     /// <summary>

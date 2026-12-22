@@ -90,3 +90,26 @@ public sealed class PendingExternalMessagesSpec : Specification<Message>
 {
     public PendingExternalMessagesSpec(int take) => Query.Where(m => m.PeerPending).OrderBy(m => m.Id).Take(take);
 }
+
+/// <summary>Conversations in which some member has not read everything, with their members, untracked (the notice job).</summary>
+public sealed class ConversationsWithUnreadSpec : Specification<Conversation>
+{
+    public ConversationsWithUnreadSpec(int take) =>
+        Query.Where(c => c.Members.Any(m => m.LastReadSeq < c.LastSeq)).Include(c => c.Members).OrderBy(c => c.Id).Take(take).AsNoTracking();
+}
+
+public sealed class NoticesOfSpec : Specification<ChatNotice>
+{
+    public NoticesOfSpec(string userId) => Query.Where(n => n.UserId == userId).OrderByDescending(n => n.Id).Take(100);
+}
+
+public sealed class NoticeOfSpec : SingleResultSpecification<ChatNotice>
+{
+    public NoticeOfSpec(string userId, int conversationId) => Query.Where(n => n.UserId == userId && n.ConversationId == conversationId);
+}
+
+/// <summary>Every notice of the tenant, tracked: the notice job reads them once per pass.</summary>
+public sealed class AllNoticesSpec : Specification<ChatNotice>
+{
+    public AllNoticesSpec(IReadOnlyCollection<int> conversationIds) => Query.Where(n => conversationIds.Contains(n.ConversationId));
+}

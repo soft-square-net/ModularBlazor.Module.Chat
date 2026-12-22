@@ -124,7 +124,7 @@ public sealed class SendMessageHandler(IRepository<Conversation> chats, IReposit
 /// <summary>The caller has read the conversation up to a message number.</summary>
 public sealed record MarkReadCommand(int ConversationId, long Seq) : ICommand<Result<long>>;
 
-public sealed class MarkReadHandler(IRepository<Conversation> chats, IAccessScopes access, ChatLive live) : ICommandHandler<MarkReadCommand, Result<long>>
+public sealed class MarkReadHandler(IRepository<Conversation> chats, IAccessScopes access, ChatLive live, IRepository<ChatNotice>? notices = null) : ICommandHandler<MarkReadCommand, Result<long>>
 {
     public async ValueTask<Result<long>> Handle(MarkReadCommand command, CancellationToken ct)
     {
@@ -136,6 +136,9 @@ public sealed class MarkReadHandler(IRepository<Conversation> chats, IAccessScop
         await chats.UpdateAsync(chat, ct);
         var seq = chat.MemberOf(me)!.LastReadSeq;
         await live.ReadAsync(chat, me, seq, ct);
+        await live.PeerReadAsync(chat, me, seq, ct);
+        if (notices is not null && seq >= chat.LastSeq && await notices.FirstOrDefaultAsync(new NoticeOfSpec(me, chat.Id), ct) is { } notice)
+            await notices.DeleteAsync(notice, ct); // read: the notice has done its job
         return seq;
     }
 }

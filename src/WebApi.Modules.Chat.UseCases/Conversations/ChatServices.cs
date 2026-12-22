@@ -45,6 +45,19 @@ public sealed class ChatLive(IServiceProvider services)
         SendAsync(chat.Members.Select(m => m.UserId), ChangedType,
             new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, null, ct);
 
+    public const string TypingType = "chat.typing";
+    public const string PeerReadType = "chat.peer-read";
+
+    /// <summary>Tells the other members of a (not external) chat that <paramref name="userId"/> is typing. Never stored.</summary>
+    public Task TypingAsync(Conversation chat, string userId) =>
+        chat.Kind == ConversationKind.External ? Task.CompletedTask
+            : SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != userId), TypingType, new { conversationId = chat.Id, userId }, null, CancellationToken.None);
+
+    /// <summary>Tells the other members of a direct chat how far <paramref name="userId"/> has read (the "seen" mark).</summary>
+    public Task PeerReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
+        chat.Kind != ConversationKind.Direct ? Task.CompletedTask
+            : SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != userId), PeerReadType, new { conversationId = chat.Id, userId, seq }, null, ct);
+
     public Task InvitationAsync(string userId, CancellationToken ct) =>
         SendAsync([userId], InvitationType, new { }, null, ct);
 

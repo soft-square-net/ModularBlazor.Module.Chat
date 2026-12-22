@@ -11,7 +11,7 @@ Chat between the users of a tenant, in Arabic and English (right-to-left and lef
 > conversations. **T2b:** a message can carry up to 5 files picked with Storage's `pick-files` dialog (Chat keeps the file id
 > and a name snapshot; Storage keeps the file and decides who may open it, so the recipient needs access there), and the
 > retention job removes the text of messages older than `Chat:RetentionDays` (0 = keep everything, the default).
-> **T3:** chats with people in other tenants, found by an opt-in **handle** (see "Chats with other organisations"). Notifications and presence (T4) and calls (T5) come later.
+> **T3:** chats with people in other tenants, found by an opt-in **handle** (see "Chats with other organisations"). **T4:** typing, presence, read receipts, notices, a mail digest, a dock badge and system messages for workflows. Calls (T5) come later.
 > Design: `chat-module-design.md` in the shared workspace.
 
 ## Layout
@@ -159,3 +159,15 @@ Off by default. An administrator (`chat.manage`) switches it on for the tenant (
 - **Email is not searched.** The platform has no way to look an email up across tenants (the user search works inside the caller's own tenant, and emails need `users.email.read`). Lookup by email needs a platform contract; until then, handle only.
 - **The chat.** Accepting makes a copy of the chat in each tenant's own database (key `x:{pair}`), text only. Messages, edits and deletes are pushed to the other tenant by message id (safe to repeat); what cannot be delivered stays pending and the `ExternalOutbox` job retries every minute. The receiver checks that the sender is the recorded peer and that its own policy still allows the sender's tenant.
 - **Not in T3:** blocking or reporting inside a running external chat, attachments across tenants, typing/presence, an audit trail.
+
+
+## Activity (T4)
+
+- **Typing** (`POST /conversations/{id}/typing`): a live notice to the other members, never stored; the page sends it at most every 3 seconds while someone types.
+- **Presence** (`POST /activity/heartbeat` every 30 seconds, `GET /activity/presence`): kept in the memory of the process that got the heartbeat, for `Chat:PresenceSeconds` (75). It reports only people the caller shares a chat with. With several replicas each knows only its own heartbeats, so a person can show as away when they are not; nothing is kept in the database. There is no setting to hide presence yet.
+- **Read receipts**: a direct chat shows a double tick on your messages the other person has read (`PeerLastReadSeq`, updated live by `chat.peer-read`). Groups and channels show none.
+- **Notices** (`GET /activity/notices`): a background job (`Chat:NoticeInterval`, 2 minutes) makes one notice per person and chat when the newest message has been unread for `Chat:NoticeAfterMinutes` (10), keeps it up to date and clears it when the person reads the chat. The page lists them under "Waiting for you".
+- **Mail digest**: with `Chat:MailDigest` true (default false) each person gets one mail per pass for their new notices, through the platform mail request (kind `chat.unread`, so members can switch it off in their mail choices; nothing is sent when the tenant has no mail server).
+- **Dock and badge**: the shell dock tab "Chat" shows `GET /activity/badge` (`count` = chats with unread messages + invitations waiting) before the module is downloaded; the panel lists the unread chats.
+- **System messages for workflows** (`POST /system/messages` `{channel, text}`, permission `chat.system`): a message from "the system" into a channel or group, by id or exact title. This is the endpoint an Elsa workflow's HTTP step calls; there is **no custom Elsa activity** (the Elsa module has no seam for a module to register one), and the workflow's calling identity needs `chat.system`.
+- **Not in T4:** push notifications (no provider), a per-person presence switch, typing in groups beyond the live notice, mute.

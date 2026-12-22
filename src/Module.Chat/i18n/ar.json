@@ -61,5 +61,14 @@
   "Invitation sent, waiting": "أُرسلت الدعوة، بانتظار الرد",
   "No invitations.": "لا توجد دعوات.",
   "Saved.": "تم الحفظ.",
-  "If this person can be reached, we sent them your invitation. You will see the chat here if they accept.": "إن أمكن الوصول إلى هذا الشخص فقد أرسلنا إليه دعوتك. ستظهر لك المحادثة هنا إذا قَبِل."
+  "If this person can be reached, we sent them your invitation. You will see the chat here if they accept.": "إن أمكن الوصول إلى هذا الشخص فقد أرسلنا إليه دعوتك. ستظهر لك المحادثة هنا إذا قَبِل.",
+  "is typing…": "يكتب…",
+  "Seen": "تمت القراءة",
+  "Online": "متصل",
+  "System": "النظام",
+  "Waiting for you": "بانتظارك",
+  "Loading…": "جارٍ التحميل…",
+  "Invitations waiting": "دعوات بانتظار الرد",
+  "Nothing unread.": "لا شيء غير مقروء.",
+  "Open chat": "افتح المحادثات"
 }
