@@ -171,3 +171,12 @@ Off by default. An administrator (`chat.manage`) switches it on for the tenant (
 - **Dock and badge**: the shell dock tab "Chat" shows `GET /activity/badge` (`count` = chats with unread messages + invitations waiting) before the module is downloaded; the panel lists the unread chats.
 - **System messages for workflows** (`POST /system/messages` `{channel, text}`, permission `chat.system`): a message from "the system" into a channel or group, by id or exact title. This is the endpoint an Elsa workflow's HTTP step calls; there is **no custom Elsa activity** (the Elsa module has no seam for a module to register one), and the workflow's calling identity needs `chat.system`.
 - **Not in T4:** push notifications (no provider), a per-person presence switch, typing in groups beyond the live notice, mute.
+
+## Calls (T5a)
+
+Audio and video calls between **two members of one tenant**, started from a direct chat (📞 / 🎥). Not in groups, channels or external chats yet (T5b would relay the signals through the external outbox).
+
+- **How it works:** WebRTC. The page signals through `POST /calls/signal` (`ring`, `accept`, `decline`, `hangup`, `busy`, `offer`, `answer`, `candidate`), relayed on the other person's live topic as `chat.call`; nothing is stored and the server never sees the media. `GET /calls/ice` returns the STUN/TURN servers. Permission `chat.call` (blocked while acting as another user). The browser asks for the microphone (and camera) only when someone starts or accepts a call; `wwwroot/call.js` owns the browser objects.
+- **Relay (TURN):** settings under `Chat:`: `CallsEnabled` (true), `StunUrls`, `TurnUrls`, `TurnSecret`, `TurnMinutes` (60), `RingSeconds` (45). With no servers, calls work on one machine or one network only. For real networks run your own **coturn** with `use-auth-secret` and the same `static-auth-secret`; the module makes time-limited credentials (`expiry:userId` and an HMAC-SHA1 password) per request, and the secret is never sent to a browser. No third-party service is used or required.
+- **Limits:** one call at a time per person (a second ring gets `busy`); a call that nobody answers stops after `RingSeconds`; the signal payload is capped at 16 KB. No recording, no call history yet (a missed call only shows a note on the page, so an offline person sees nothing), no screen sharing, no ringing when the Chat page is not open (the dock does not ring yet).
+- **Not tested on real devices:** signalling, ICE and credential code are unit tested; no media call has been placed in a real browser with a microphone.

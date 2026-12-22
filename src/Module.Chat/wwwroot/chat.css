@@ -62,3 +62,12 @@
 .ch-notice { border-inline-start: 3px solid var(--mud-palette-primary); }
 .ch-dock { padding: 8px; display: grid; gap: 6px; }
 .ch-dock-line { margin: 0; }
+
+/* T5a: calls */
+.ch-call { margin-block: 8px; padding: 12px; border: 1px solid var(--mud-palette-primary, #594ae2); border-radius: 8px; display: grid; gap: 8px; }
+.ch-call-head { display: flex; gap: 8px; align-items: baseline; }
+.ch-call-videos { position: relative; }
+.ch-call-videos[hidden] { display: none; }
+.ch-call-remote { inline-size: 100%; max-block-size: 50vh; background: #000; border-radius: 6px; }
+.ch-call-local { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; inline-size: 120px; border-radius: 6px; background: #000; }
+.ch-call-actions { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -45,6 +45,12 @@ public sealed class ChatLive(IServiceProvider services)
         SendAsync(chat.Members.Select(m => m.UserId), ChangedType,
             new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, null, ct);
 
+    public const string CallType = "chat.call";
+
+    /// <summary>Relays one call signal (offer, answer, candidate, hang-up...) to the other person of a direct chat. Never stored.</summary>
+    public Task CallAsync(Conversation chat, string from, object signal) =>
+        SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), CallType, signal, null, CancellationToken.None);
+
     public const string TypingType = "chat.typing";
     public const string PeerReadType = "chat.peer-read";
 

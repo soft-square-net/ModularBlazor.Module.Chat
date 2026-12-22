@@ -1,5 +1,6 @@
 using Carter;
 using Chats = soft.square.net.WebApi.Modules.Chat.Web.Conversations;
+using Calls = soft.square.net.WebApi.Modules.Chat.Web.Calls;
 using Activities = soft.square.net.WebApi.Modules.Chat.Web.Activity;
 using Externals = soft.square.net.WebApi.Modules.Chat.Web.External;
 
@@ -50,6 +51,10 @@ public sealed class ChatRoutes : ICarterModule
         Activities.ListNotices.Map(activity);
         Activities.Heartbeat.Map(activity);
         Activities.GetPresence.Map(activity);
+
+        var calls = app.MapGroup("/calls").WithTags("Calls").AddEndpointFilter<ChatProblemsFilter>();
+        Calls.GetIce.Map(calls);
+        Calls.Signal.Map(calls);
 
         var system = app.MapGroup("/system").WithTags("System").AddEndpointFilter<ChatProblemsFilter>();
         Activities.PostSystemMessage.Map(system);

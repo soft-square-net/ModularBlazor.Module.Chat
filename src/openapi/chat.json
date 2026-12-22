@@ -857,6 +857,49 @@
         }
       }
     },
+    "/api/chat/calls/ice": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_GetIce",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/signal": {
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_CallSignal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallSignalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/chat/system/messages": {
       "post": {
         "tags": [
@@ -950,6 +993,40 @@
           "invitations": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "CallSignalRequest": {
+        "required": [
+          "conversationId",
+          "callId",
+          "type",
+          "media",
+          "payload"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "callId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "media": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "payload": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1084,6 +1161,53 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "IceDto": {
+        "required": [
+          "servers",
+          "ringSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IceServerDto"
+            }
+          },
+          "ringSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "IceServerDto": {
+        "required": [
+          "urls",
+          "username",
+          "credential"
+        ],
+        "type": "object",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "credential": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -1567,6 +1691,9 @@
     },
     {
       "name": "Activity"
+    },
+    {
+      "name": "Calls"
     },
     {
       "name": "System"
