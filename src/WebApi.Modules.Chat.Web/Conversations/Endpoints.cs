@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web.Conversations;
@@ -53,13 +54,13 @@ public sealed class GetMessages : IEndpoint
 public sealed class SendMessage : IEndpoint
 {
     /// <summary>The request body.</summary>
-    public sealed record NewMessage(string Text, IReadOnlyList<string>? MentionIds = null);
+    public sealed record NewMessage(string Text, IReadOnlyList<string>? MentionIds = null, IReadOnlyList<MessageAttachment>? Attachments = null);
 
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder chats) =>
         chats.MapPost("/{id:int}/messages", HandleAsync).RequirePermission(ChatPermissions.Send).WithName("Chat_SendMessage");
 
     private static async Task<Results<Created<MessageDto>, ProblemHttpResult>> HandleAsync(int id, NewMessage request, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new SendMessageCommand(id, request.Text, request.MentionIds), ct)).ToCreatedResult(m => $"conversations/{id}/messages/{m.Seq}");
+        (await sender.Send(new SendMessageCommand(id, request.Text, request.MentionIds, request.Attachments), ct)).ToCreatedResult(m => $"conversations/{id}/messages/{m.Seq}");
 }
 
 /// <summary>POST /conversations/{id}/read: the caller has read up to a message number; answers the stored position.</summary>

@@ -128,6 +128,11 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Sql
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
+                    b.Property<string>("AttachmentsJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
                     b.Property<int>("ConversationId")
                         .HasColumnType("int");
 

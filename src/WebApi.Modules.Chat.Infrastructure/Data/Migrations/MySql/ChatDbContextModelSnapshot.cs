@@ -118,6 +118,11 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.MyS
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
+                    b.Property<string>("AttachmentsJson")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("varchar(2000)");
+
                     b.Property<int>("ConversationId")
                         .HasColumnType("int");
 

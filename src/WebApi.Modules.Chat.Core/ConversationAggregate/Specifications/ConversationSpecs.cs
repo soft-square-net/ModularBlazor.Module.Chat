@@ -70,3 +70,10 @@ public sealed class SearchMessagesSpec : Specification<Message>
         Query.Where(m => conversationIds.Contains(m.ConversationId) && m.SearchText.Contains(foldedTerm))
             .OrderByDescending(m => m.Id).Take(take).AsNoTracking();
 }
+
+/// <summary>Messages written before the cutoff that still have their text (oldest numbers first), for the retention job.</summary>
+public sealed class MessagesToPurgeSpec : Specification<Message>
+{
+    public MessagesToPurgeSpec(DateTimeOffset cutoff, int take) =>
+        Query.Where(m => m.DeletedAt == null && m.CreatedAt < cutoff).OrderBy(m => m.Id).Take(take);
+}

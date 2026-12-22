@@ -5,11 +5,13 @@ Chat between the users of a tenant, in Arabic and English (right-to-left and lef
 [Ardalis Clean Architecture](https://github.com/ardalis/CleanArchitecture) layers, generated from the
 `platform-module-ca` template.
 
-> **Status: phase T2 (channels, editing, mentions, search).** On top of T1 (direct chats, private groups, numbered
+> **Status: phase T2b (attachments and retention) on top of T2 (channels, editing, mentions, search).** On top of T1 (direct chats, private groups, numbered
 > messages, unread, live delivery): open channels anyone in the tenant can join, owner-added members, leaving, editing
 > (15 minutes) and deleting messages (a tombstone stays), @mentions of members, and an Arabic-folded search over your own
-> conversations. **Not yet in T2:** attachments through Storage and the retention job (they need Storage's client package
-> and a background job: next). Cross-tenant chat (T3), notifications and presence (T4) and calls (T5) come later.
+> conversations. **T2b:** a message can carry up to 5 files picked with Storage's `pick-files` dialog (Chat keeps the file id
+> and a name snapshot; Storage keeps the file and decides who may open it, so the recipient needs access there), and the
+> retention job removes the text of messages older than `Chat:RetentionDays` (0 = keep everything, the default).
+> Cross-tenant chat (T3), notifications and presence (T4) and calls (T5) come later.
 > Design: `chat-module-design.md` in the shared workspace.
 
 ## Layout
@@ -49,6 +51,7 @@ and `chat.manage` (groups); none works while acting as another user.
 | `POST /conversations/{id}/members` `{ userIds }` | `chat.manage` | `AddMembersCommand`: owner only (409 otherwise) |
 | `PUT /conversations/{id}/messages/{seq}` `{ text, mentionIds }` | `chat.send` | `EditMessageCommand`: the sender, within `Chat:EditWindowMinutes` (409 after) |
 | `DELETE /conversations/{id}/messages/{seq}` | `chat.send` | `DeleteMessageCommand`: the sender or the owner; leaves a tombstone |
+| `POST /conversations/{id}/messages` `{ text, mentionIds, attachments: [{ fileId, name, size, contentType }] }` | `chat.send` | Text may be empty when there is at least one file (max 5); each file opens through Storage's own link endpoint |
 | `GET /search?q=&take=` | `chat.read` | `SearchMessagesQuery`: my own conversations only; folds Arabic (alef, ya, ta marbuta, diacritics, digits) |
 
 Live notices go to each member's own topic `user:{id}`: `chat.message`, `chat.message.changed`, `chat.read`, `chat.conversation`.
@@ -139,3 +142,10 @@ Data stays in the Docker volume `chat-playground-data` and in `playground/.data`
 
 Trunk-based: `main` always builds an installable module; short-lived `feat/...` and `fix/...` branches; a release is
 a tag such as `v1.2.0`.
+
+## Settings (T2b)
+
+| Key | Default | |
+| --- | --- | --- |
+| `Chat:RetentionDays` | `0` | Messages older than this lose their text, mentions and file links (a tombstone stays); 0 keeps everything |
+| `Chat:RetentionInterval` | `06:00:00` | How often the job runs (every active tenant, in batches of 500) |

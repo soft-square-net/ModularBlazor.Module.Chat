@@ -669,6 +669,30 @@
           }
         }
       },
+      "MessageAttachment": {
+        "required": [
+          "fileId",
+          "name",
+          "size",
+          "contentType"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contentType": {
+            "type": "string"
+          }
+        }
+      },
       "MessageDto": {
         "required": [
           "id",
@@ -679,7 +703,8 @@
           "createdAt",
           "editedAt",
           "deleted",
-          "mentionIds"
+          "mentionIds",
+          "attachments"
         ],
         "type": "object",
         "properties": {
@@ -719,6 +744,12 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachment"
             }
           }
         }
@@ -861,6 +892,15 @@
             ],
             "items": {
               "type": "string"
+            }
+          },
+          "attachments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachment"
             }
           }
         }

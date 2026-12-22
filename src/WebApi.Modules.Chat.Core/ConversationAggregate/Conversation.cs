@@ -20,6 +20,7 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     public const int MaxGroupMembers = 200;
     public const int KeyMaxLength = 300;
     public const int MaxMentions = 10;
+    public const int MaxAttachments = 5;
 
     private readonly List<ConversationMember> _members = [];
 
@@ -133,18 +134,28 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     public bool HasMember(string userId) => MemberOf(userId) is not null;
 
     /// <summary>Adds the sender's message as the next number; the sender has read up to it.</summary>
-    public Message Post(string sender, string text, DateTimeOffset now, IEnumerable<string>? mentions = null)
+    public Message Post(string sender, string text, DateTimeOffset now, IEnumerable<string>? mentions = null, IEnumerable<MessageAttachment>? attachments = null)
     {
         var member = MemberOf(sender) ?? throw new DomainException("Only a member can write in a conversation.");
         var clean = text?.Trim() ?? "";
-        if (clean.Length == 0) throw new DomainException("A message cannot be empty.");
+        var files = ValidAttachments(attachments);
+        if (clean.Length == 0 && files.Count == 0) throw new DomainException("A message cannot be empty.");
         if (clean.Length > TextMaxLength) throw new DomainException($"A message is at most {TextMaxLength} characters.");
 
         LastSeq++;
         LastMessageAt = now;
-        LastMessagePreview = Preview(clean);
+        LastMessagePreview = Preview(clean.Length > 0 ? clean : "\U0001F4CE " + files[0].Name);
         member.ReadUpTo(LastSeq);
-        return new Message(Id, LastSeq, sender, clean, now, ValidMentions(mentions, sender));
+        return new Message(Id, LastSeq, sender, clean, now, ValidMentions(mentions, sender), files);
+    }
+
+    /// <summary>At most <see cref="MaxAttachments"/> files, each with an id and a name (names cut to 120 characters).</summary>
+    public static IReadOnlyList<MessageAttachment> ValidAttachments(IEnumerable<MessageAttachment>? attachments)
+    {
+        var list = (attachments ?? []).ToList();
+        if (list.Count > MaxAttachments) throw new DomainException($"A message has at most {MaxAttachments} files.");
+        if (list.Any(a => string.IsNullOrWhiteSpace(a.FileId) || a.FileId.Length > 40 || string.IsNullOrWhiteSpace(a.Name))) throw new DomainException("A file needs an id and a name.");
+        return [.. list.DistinctBy(a => a.FileId).Select(a => a with { Name = a.Name.Trim().Length > 120 ? a.Name.Trim()[..120] : a.Name.Trim(), ContentType = a.ContentType is { Length: <= 100 } t ? t : "" })];
     }
 
     /// <summary>Moves the member's read position forward (never back, never past the last message).</summary>

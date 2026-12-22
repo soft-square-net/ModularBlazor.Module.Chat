@@ -168,4 +168,35 @@ public sealed class EfRepositoryConversations : IDisposable
         await using var check = _database.For("acme");
         (await new EfRepository<Message>(check).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!.IsDeleted.ShouldBeTrue();
     }
+
+    [Fact]
+    public async Task AttachmentsAreStoredAndRetentionPurgesOldMessages()
+    {
+        var id = await StartAsync("a", "b");
+        await using (var context = _database.For("acme"))
+        {
+            var chat = (await new EfRepository<Conversation>(context).FirstOrDefaultAsync(new ConversationByIdSpec(id), Ct))!;
+            var old = chat.Post("a", "old news", Now.AddDays(-40), null, [new MessageAttachment("f1", "plan.pdf", 10, "application/pdf")]);
+            await new EfRepository<Message>(context).AddAsync(old, Ct);
+            var fresh = chat.Post("a", "fresh", Now, null, null);
+            await new EfRepository<Message>(context).AddAsync(fresh, Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var first = (await new EfRepository<Message>(context).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!;
+            first.Attachments.Single().Name.ShouldBe("plan.pdf");
+
+            // SQLite cannot compare DateTimeOffset in a query, so the spec's date test is not run here (the other engines can):
+            // the tombstoning and the stored files are.
+            var due = (await new EfRepository<Message>(context).ListAsync(Ct)).Where(m => m.CreatedAt < Now.AddDays(-30)).ToList();
+            due.Select(m => m.Seq).ShouldBe([1L]);
+            foreach (var m in due) m.Purge(Now);
+            await new EfRepository<Message>(context).UpdateRangeAsync(due, Ct);
+        }
+        await using var check = _database.For("acme");
+        var purged = (await new EfRepository<Message>(check).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!;
+        purged.IsDeleted.ShouldBeTrue();
+        purged.Attachments.ShouldBeEmpty();
+        (await new EfRepository<Message>(check).ListAsync(Ct)).Count(m => !m.IsDeleted).ShouldBe(1);
+    }
 }

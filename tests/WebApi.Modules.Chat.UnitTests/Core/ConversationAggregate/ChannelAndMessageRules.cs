@@ -105,4 +105,33 @@ public class ChannelAndMessageRules
     [InlineData("Hello WORLD", "hello world")]
     public void SearchFoldingIgnoresHowArabicIsTyped(string typed, string folded) =>
         ArabicText.Normalize(typed).ShouldBe(folded);
+
+    [Fact]
+    public void AMessageCanBeOnlyFiles()
+    {
+        var chat = Conversation.StartDirect("a", "b", Now);
+        var message = chat.Post("a", "  ", Now, null, [new MessageAttachment("7", "plan.pdf", 10, "application/pdf")]);
+        message.Text.ShouldBe("");
+        message.Attachments.Single().FileId.ShouldBe("7");
+        chat.LastMessagePreview.ShouldContain("plan.pdf");
+    }
+
+    [Fact]
+    public void FilesAreLimitedAndNeedAnIdAndAName()
+    {
+        var chat = Conversation.StartDirect("a", "b", Now);
+        var six = Enumerable.Range(1, 6).Select(i => new MessageAttachment(i.ToString(), "f", 1, ""));
+        Should.Throw<DomainException>(() => chat.Post("a", "x", Now, null, six));
+        Should.Throw<DomainException>(() => chat.Post("a", "x", Now, null, [new MessageAttachment("", "f", 1, "")]));
+        Should.Throw<DomainException>(() => chat.Post("a", "", Now, null, null));
+    }
+
+    [Fact]
+    public void DeletingRemovesTheFileLinks()
+    {
+        var chat = Conversation.StartDirect("a", "b", Now);
+        var message = chat.Post("a", "see", Now, null, [new MessageAttachment("7", "plan.pdf", 10, "")]);
+        message.Delete("a", false, Now);
+        message.Attachments.ShouldBeEmpty();
+    }
 }
