@@ -1,0 +1,58 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using soft.square.net.WebApi.Contracts.Live;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+
+namespace soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+
+/// <summary>Display names of the tenant's members. When the identity service is unavailable, the user id stands in for the name.</summary>
+public sealed class ChatNames(IUserNames names)
+{
+    public async Task<IReadOnlyDictionary<string, string>> ResolveAsync(IEnumerable<string> userIds, CancellationToken ct)
+    {
+        var ids = userIds.Distinct(StringComparer.Ordinal).Take(IUserNames.MaxIds).ToList();
+        if (ids.Count == 0) return new Dictionary<string, string>();
+        try
+        {
+            var found = await names.ResolveAsync(ids, ct);
+            return found.ToDictionary(n => n.UserId, n => n.DisplayName, StringComparer.Ordinal);
+        }
+        catch (UserNamesUnavailableException)
+        {
+            return ids.ToDictionary(i => i, i => i, StringComparer.Ordinal);
+        }
+    }
+}
+
+/// <summary>
+/// Live notices over the platform's live hub, to each member's own topic <c>user:{id}</c> (only that user may subscribe).
+/// Best effort and sent after the change is saved: a client that missed one catches up with "messages after {seq}".
+/// Absent live hub (a test host): nothing is sent.
+/// </summary>
+public sealed class ChatLive(IServiceProvider services)
+{
+    public const string MessageType = "chat.message";
+    public const string ReadType = "chat.read";
+    public const string ConversationType = "chat.conversation";
+
+    public Task MessageAsync(Conversation chat, Message message, CancellationToken ct) =>
+        SendAsync(chat.Members.Select(m => m.UserId), MessageType,
+            new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, message.Seq, ct);
+
+    public Task ReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
+        SendAsync([userId], ReadType, new { conversationId = chat.Id, seq }, null, ct);
+
+    public Task NewConversationAsync(Conversation chat, CancellationToken ct) =>
+        SendAsync(chat.Members.Select(m => m.UserId), ConversationType, new { conversationId = chat.Id }, null, ct);
+
+    private async Task SendAsync(IEnumerable<string> users, string type, object payload, long? seq, CancellationToken ct)
+    {
+        if (services.GetService<ILiveNotifier>() is not { } live) return;
+        var body = JsonSerializer.SerializeToElement(payload, JsonSerializerOptions.Web);
+        foreach (var user in users)
+        {
+            try { await live.PublishAsync(LiveTopics.User(user), type, body, seq, ct); }
+            catch (Exception) when (!ct.IsCancellationRequested) { /* best effort: the message is saved, the client resyncs */ }
+        }
+    }
+}

@@ -13,3 +13,29 @@
 .mn-body { min-height: 8em; resize: vertical; font: inherit; }
 .mn-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .mn-pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
+
+/* Chat page (Pages/Chat.razor). Logical properties only, so Arabic mirrors by itself. */
+.ch-layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 16px; min-block-size: 60vh; }
+@media (max-width: 720px) { .ch-layout { grid-template-columns: 1fr; } }
+.ch-side, .ch-main { padding: 12px; border-radius: var(--mud-default-borderradius, 8px); display: flex; flex-direction: column; gap: 8px; min-inline-size: 0; }
+.ch-find-row { display: flex; gap: 8px; }
+.ch-find-row input { flex: 1; min-inline-size: 0; }
+.ch-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ch-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; inline-size: 100%; text-align: start; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.ch-row:hover, .ch-active { background: var(--mud-palette-action-default-hover, rgba(128,128,128,.12)); }
+.ch-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-preview { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .85em; }
+.ch-badge { min-inline-size: 1.5em; padding-inline: .4em; border-radius: 1em; text-align: center; font-size: .8em; background: var(--mud-palette-primary); color: var(--mud-palette-primary-text, #fff); }
+.ch-pick { display: flex; gap: 6px; align-items: center; padding-inline: 8px; font-size: .85em; }
+.ch-group { display: grid; gap: 4px; padding: 8px; }
+.ch-empty { padding: 12px; }
+.ch-messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; overflow-y: auto; max-block-size: 55vh; }
+.ch-message { display: grid; gap: 2px; max-inline-size: 75%; padding: 6px 10px; border-radius: 12px; overflow-wrap: anywhere; }
+.ch-mine { align-self: flex-end; background: var(--mud-palette-primary); color: var(--mud-palette-primary-text, #fff); }
+.ch-theirs { align-self: flex-start; background: var(--mud-palette-background-gray, rgba(128,128,128,.15)); }
+.ch-mine .ch-time { color: inherit; opacity: .75; }
+.ch-from { font-size: .8em; font-weight: 600; }
+.ch-text { white-space: pre-wrap; unicode-bidi: plaintext; }
+.ch-time { font-size: .75em; justify-self: end; }
+.ch-compose { display: flex; gap: 8px; align-items: flex-end; }
+.ch-input { flex: 1; min-inline-size: 0; resize: block; font: inherit; }

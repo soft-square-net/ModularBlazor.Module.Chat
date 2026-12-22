@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.WebAssembly.Authentication;
+using Microsoft.Extensions.Localization;
 using soft.square.net.ModularBlazor.Abstractions;
 using soft.square.net.ModularBlazor.Abstractions.MudTail;
 using soft.square.net.WebApi.Modules.Chat.Client;
@@ -15,6 +16,15 @@ public abstract class ChatPageBase : ComponentBase
     [Inject] protected IHttpClientFactory HttpClients { get; set; } = default!;
     [Inject] protected MudTailRuntime MudTail { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
+    [Inject] protected IStringLocalizerFactory Texts { get; set; } = default!;
+
+    private IStringLocalizer? _l;
+
+    /// <summary>
+    /// This module's texts: its embedded i18n/{culture}.json (ar.json, en.json), found by the host's localizer in the
+    /// user's language. The keys are the English texts, so a missing translation shows English, never a key.
+    /// </summary>
+    protected IStringLocalizer L => _l ??= Texts.Create(GetType());
 
     /// <summary>The module's routes (/api/chat/...) reach the pool that runs the module through the gateway.</summary>
     protected ChatClient Api => new(HttpClients.CreateClient(HttpClientNames.WebApi));
@@ -57,12 +67,12 @@ public abstract class ChatPageBase : ComponentBase
     protected static string Describe(Exception ex) => ex switch
     {
         ChatApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
-            "400: no tenant. Notes belong to a tenant: sign in to one (your organisation) to use them.",
+            "400: no tenant. Chat belongs to a tenant: sign in to one (your organisation) to use it.",
         ChatApiException { StatusCode: 401 } => "401: the gateway did not accept the access token. Sign in again.",
         ChatApiException { StatusCode: 403 } api =>
             $"403: {ProblemDetail(api) ?? "your account lacks the permission for this (chat.* in this tenant)."}",
         ChatApiException { StatusCode: 404 } api => $"404: {ProblemDetail(api) ?? "not found."}",
-        ChatApiException { StatusCode: 409 } api => $"409: {ProblemDetail(api) ?? "someone changed it meanwhile. Reload and try again."}",
+        ChatApiException { StatusCode: 409 } api => $"409: {ProblemDetail(api) ?? "two messages raced. Try again."}",
         ChatApiException api => $"{api.StatusCode}: {ProblemDetail(api) ?? FirstLine(api.Response) ?? FirstLine(api.Message)}",
         HttpRequestException http => $"The gateway is not reachable ({http.Message}).",
         _ => ex.Message,
