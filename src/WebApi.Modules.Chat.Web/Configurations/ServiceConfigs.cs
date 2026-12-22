@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using soft.square.net.WebApi.Modules.Chat.Infrastructure;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Activity;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Moderation;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
 using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
@@ -20,6 +21,9 @@ public static class ServiceConfigs
         services.AddInfrastructureServices();
         services.AddScoped<ChatNames>();
         services.AddScoped<ChatLive>();
+        services.AddScoped<HoldGuard>();
+        services.AddScoped<AuditWriter>();
+        services.AddScoped<MessageEraser>();
         services.AddHostedService<ChatRetention>();
         services.AddSingleton<PresenceTracker>();
         services.AddHostedService<ChatNotifier>();

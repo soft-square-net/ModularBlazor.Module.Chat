@@ -29,10 +29,29 @@ internal sealed class ChatRetention(IServiceProvider services, ITenantDirectory 
             {
                 await Task.Delay(wait, clock, stoppingToken);
                 if (options.Value.RetentionDays > 0) await PurgeAllAsync(stoppingToken);
+                await EraseAllAsync(stoppingToken);
                 wait = interval;
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+    }
+
+    /// <summary>Finishes the erase requests that waited for a legal hold (every tenant, every pass).</summary>
+    private async Task EraseAllAsync(CancellationToken ct)
+    {
+        foreach (var tenant in tenants.All.Where(t => t.IsActive))
+        {
+            try
+            {
+                await using var scope = services.CreateTenantScope(tenant);
+                var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new UseCases.Moderation.RunPendingErasuresCommand(), ct);
+                if (result.IsSuccess && result.Value > 0) _log.LogInformation("Chat erasure in {Tenant}: {Count} waiting requests completed.", tenant.Id, result.Value);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _log.LogWarning(e, "Chat erasure of {Tenant} failed; it runs again in {Interval}.", tenant.Id, options.Value.RetentionInterval);
+            }
+        }
     }
 
     private async Task PurgeAllAsync(CancellationToken ct)

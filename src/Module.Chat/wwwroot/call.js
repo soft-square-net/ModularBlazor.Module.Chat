@@ -83,3 +83,11 @@ window.chatCall = (() => {
 
   return { open, offer, answer, setAnswer, candidate, toggle, close };
 })();
+
+/** Saves text as a file in the browser (the user's own data export): no server round trip. */
+window.chatDownload = (name, text) => {
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};

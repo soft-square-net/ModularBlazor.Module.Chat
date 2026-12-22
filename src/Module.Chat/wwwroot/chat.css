@@ -71,3 +71,11 @@
 .ch-call-remote { inline-size: 100%; max-block-size: 50vh; background: #000; border-radius: 6px; }
 .ch-call-local { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; inline-size: 120px; border-radius: 6px; background: #000; }
 .ch-call-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* T6 */
+.ch-data, .ch-mod { display: grid; gap: 8px; }
+.ch-report { display: grid; gap: 2px; padding-block: 6px; border-block-end: 1px solid var(--mud-palette-lines-default, #3333); }
+.ch-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-context { margin: 4px 0; padding-inline-start: 20px; font-size: 0.9em; }
+.ch-context .ch-active { font-weight: 600; }
+.ch-report-btn { opacity: 0.6; }

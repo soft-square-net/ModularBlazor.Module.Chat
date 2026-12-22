@@ -74,8 +74,32 @@ public sealed class SearchMessagesSpec : Specification<Message>
 /// <summary>Messages written before the cutoff that still have their text (oldest numbers first), for the retention job.</summary>
 public sealed class MessagesToPurgeSpec : Specification<Message>
 {
-    public MessagesToPurgeSpec(DateTimeOffset cutoff, int take) =>
-        Query.Where(m => m.DeletedAt == null && m.CreatedAt < cutoff).OrderBy(m => m.Id).Take(take);
+    public MessagesToPurgeSpec(DateTimeOffset cutoff, int take, IReadOnlyCollection<int>? heldChats = null, IReadOnlyCollection<string>? heldUsers = null)
+    {
+        var chats = heldChats ?? [];
+        var users = heldUsers ?? [];
+        Query.Where(m => m.DeletedAt == null && m.CreatedAt < cutoff && !chats.Contains(m.ConversationId) && !users.Contains(m.SenderId)).OrderBy(m => m.Id).Take(take);
+    }
+}
+
+/// <summary>A person's own messages that still have text, optionally skipping held conversations (oldest first), for erasure.</summary>
+public sealed class MessagesOfSenderSpec : Specification<Message>
+{
+    public MessagesOfSenderSpec(string senderId, IReadOnlyCollection<int> heldChats, int take) =>
+        Query.Where(m => m.SenderId == senderId && m.DeletedAt == null && !heldChats.Contains(m.ConversationId)).OrderBy(m => m.Id).Take(take);
+}
+
+/// <summary>Every message a person wrote (also deleted ones, for their data export), oldest first.</summary>
+public sealed class AllMessagesOfSenderSpec : Specification<Message>
+{
+    public AllMessagesOfSenderSpec(string senderId, int take) => Query.Where(m => m.SenderId == senderId).AsNoTracking().OrderBy(m => m.Id).Take(take);
+}
+
+/// <summary>A window of messages around one number, for a moderator's audited read.</summary>
+public sealed class MessagesAroundSpec : Specification<Message>
+{
+    public MessagesAroundSpec(int conversationId, long from, long to) =>
+        Query.Where(m => m.ConversationId == conversationId && m.Seq >= from && m.Seq <= to).AsNoTracking().OrderBy(m => m.Seq);
 }
 
 /// <summary>An external chat's message by the id both tenants know it by.</summary>

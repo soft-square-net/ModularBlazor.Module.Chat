@@ -112,12 +112,85 @@
       }
 
       <div class="ch-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="@(!_showChannels && !_showExternal)" class="mud-button-root mud-button-text mud-button-small @(_showChannels || _showExternal ? "" : "ch-active")" @onclick="() => { _showChannels = false; _showExternal = false; }">@L["Chats"]</button>
+        <button type="button" role="tab" aria-selected="@(!_showChannels && !_showExternal)" class="mud-button-root mud-button-text mud-button-small @(_showChannels || _showExternal ? "" : "ch-active")" @onclick="() => { _showChannels = false; _showExternal = false; _showData = false; _showMod = false; }">@L["Chats"]</button>
         <button type="button" role="tab" aria-selected="@_showChannels" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "ch-active" : "")" @onclick="ShowChannelsAsync">@L["Channels"]</button>
         <button type="button" role="tab" aria-selected="@_showExternal" class="mud-button-root mud-button-text mud-button-small @(_showExternal ? "ch-active" : "")" @onclick="ShowExternalAsync">@L["Other organisations"]</button>
+        <button type="button" role="tab" aria-selected="@_showData" class="mud-button-root mud-button-text mud-button-small @(_showData ? "ch-active" : "")" @onclick="() => { _showData = true; _showChannels = false; _showExternal = false; _showMod = false; _eraseDone = null; }">@L["My data"]</button>
+        @if (_canModerate)
+        {
+          <button type="button" role="tab" aria-selected="@_showMod" class="mud-button-root mud-button-text mud-button-small @(_showMod ? "ch-active" : "")" @onclick="ShowModerationAsync">@L["Moderation"]</button>
+        }
       </div>
 
-      @if (_showExternal)
+      @if (_showData)
+      {
+        <div class="ch-data">
+          <p class="mn-muted">@L["Your messages are kept by your organisation. You can download the ones you wrote, or erase them."]</p>
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="ExportAsync" disabled="@Busy">@L["Download my messages"]</button>
+          <hr />
+          <p class="mn-muted">@L["Erasing removes the text of everything you wrote, here and in chats with other organisations. A tombstone stays in the chat. Chats under a legal hold are erased when the hold ends."]</p>
+          <label><input type="checkbox" @bind="_eraseConfirm" /> @L["I understand this cannot be undone."]</label>
+          <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="EraseAsync" disabled="@(Busy || !_eraseConfirm)">@L["Erase my messages"]</button>
+          @if (_eraseDone is not null) { <p role="status">@_eraseDone</p> }
+        </div>
+      }
+      else if (_showMod)
+      {
+        <div class="ch-mod">
+          <label class="mud-input-label" for="ch-modreason">@L["Reason (needed to read a chat or place a hold)"]</label>
+          <input id="ch-modreason" class="mud-input-slot" dir="auto" maxlength="500" @bind="_modReason" />
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Reports"]</h3>
+          <ul class="ch-list">
+            @foreach (var report in _reports)
+            {
+              <li class="ch-report">
+                <span class="ch-name" dir="auto">@ReasonText(report.Reason) · @report.SenderName</span>
+                <span class="ch-preview" dir="auto">@report.TextCopy</span>
+                <span class="mn-muted" dir="auto">@L["Reported by"] @report.ReporterName@(string.IsNullOrEmpty(report.Note) ? "" : ": " + report.Note)</span>
+                @if (report.Status == "open")
+                {
+                  <span class="ch-actions">
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => ResolveAsync(report, "dismiss")'>@L["Dismiss"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick='() => ResolveAsync(report, "remove")'>@L["Remove message"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReadContextAsync(report)">@L["Read around it"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => HoldAsync("conversation", report.ConversationId.ToString())'>@L["Hold chat"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => HoldAsync("user", report.SenderId)'>@L["Hold sender"]</button>
+                  </span>
+                }
+                else { <span class="mn-muted">@(report.Status == "removed" ? L["Removed"] : L["Dismissed"])</span> }
+                @if (_contextOf == report.Id)
+                {
+                  <ol class="ch-context">
+                    @foreach (var m in _context) { <li dir="auto" class="@(m.Seq == report.Seq ? "ch-active" : "")">@(m.Deleted ? L["This message was deleted."].Value : m.Text)</li> }
+                  </ol>
+                }
+              </li>
+            }
+            @if (_reports.Count == 0) { <li class="mn-muted ch-empty">@L["No reports."]</li> }
+          </ul>
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Legal holds"]</h3>
+          <ul class="ch-list">
+            @foreach (var hold in _holds)
+            {
+              <li>
+                <span class="ch-name" dir="auto">@(hold.Scope == "user" ? L["Person"] : L["Chat"]): @hold.TargetName</span>
+                <span class="mn-muted" dir="auto">@hold.Reason</span>
+                @if (hold.Active) { <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReleaseAsync(hold)">@L["Release"]</button> }
+                else { <span class="mn-muted">@L["Released"]</span> }
+              </li>
+            }
+            @if (_holds.Count == 0) { <li class="mn-muted ch-empty">@L["No holds."]</li> }
+          </ul>
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Audit log"]</h3>
+          <ul class="ch-list">
+            @foreach (var entry in _audit)
+            {
+              <li><span class="ch-name" dir="auto">@entry.Action · @entry.ActorName</span><span class="mn-muted" dir="auto">@entry.Target @entry.Reason · @entry.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span></li>
+            }
+          </ul>
+        </div>
+      }
+      else if (_showExternal)
       {
         @if (_profile is { ExternalEnabled: false })
         {
@@ -269,6 +342,21 @@
                 <span class="ch-text" dir="auto">@message.Text</span>
               }
               @if (mine && !message.Deleted && _current.Kind == "direct" && message.Seq <= (_current.PeerLastReadSeq ?? 0)) { <span class="ch-seen" title="@L["Seen"]" aria-label="@L["Seen"]">&#10003;&#10003;</span> }
+              @if (!mine && !message.Deleted && _reporting != message.Seq)
+              {
+                <button type="button" class="mud-button-root mud-button-text mud-button-small ch-report-btn" @onclick="() => StartReport(message.Seq)">@L["Report"]</button>
+              }
+              @if (_reporting == message.Seq)
+              {
+                <form class="ch-compose" @onsubmit="ReportAsync" @onsubmit:preventDefault>
+                  <select class="mud-input-slot" aria-label="@L["Reason"]" @bind="_reportReason">
+                    @foreach (var reason in ReportReasonKeys) { <option value="@reason">@ReasonText(reason)</option> }
+                  </select>
+                  <input class="mud-input-slot" dir="auto" maxlength="500" placeholder="@L["Note (optional)"]" aria-label="@L["Note (optional)"]" @bind="_reportNote" />
+                  <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Send report"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => _reporting = null">@L["Cancel"]</button>
+                </form>
+              }
               @if (!message.Deleted && message.Attachments.Count > 0)
               {
                 <ul class="ch-files">
@@ -336,7 +424,17 @@
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
   private const string Accept = "accept", Decline = "decline", Block = "block";
-  private bool _showChannels, _showExternal;
+  private bool _showChannels, _showExternal, _showData, _showMod, _canModerate, _eraseConfirm;
+  private string? _eraseDone;
+  private const string Spam = "spam";
+  private static readonly string[] ReportReasonKeys = ["spam", "abuse", "harassment", "illegal", "other"];
+  private long? _reporting;
+  private string _reportReason = Spam, _reportNote = "", _modReason = "";
+  private List<ReportDto> _reports = [];
+  private List<HoldDto> _holds = [];
+  private List<AuditDto> _audit = [];
+  private List<MessageDto> _context = [];
+  private int? _contextOf;
   private HashSet<string> _online = [];
   private List<NoticeDto> _notices = [];
   private readonly Dictionary<string, DateTimeOffset> _typingUntil = []; // "conversation:user" -> until when
@@ -355,6 +453,83 @@
   private long? _editing;
   private string _editText = "";
   private readonly Dictionary<string, string> _mentions = []; // user id -> the name inserted in the draft
+
+  // ---- reporting, my data, moderation (T6)
+  private string ReasonText(string reason) => reason switch
+  {
+    "spam" => L["Spam"].Value,
+    "abuse" => L["Abuse"].Value,
+    "harassment" => L["Harassment"].Value,
+    "illegal" => L["Illegal content"].Value,
+    _ => L["Other"].Value
+  };
+
+  private void StartReport(long seq) { _reporting = seq; _reportReason = Spam; _reportNote = ""; }
+
+  private async Task ReportAsync()
+  {
+    if (_current is null || _reporting is not { } seq) return;
+    if (await RunAsync(() => Api.ReportMessageAsync(_current.Id, seq, new ReportRequest { Reason = _reportReason, Note = _reportNote }), toast: false))
+    {
+      _reporting = null;
+      _callNote = L["Thank you. The moderators will look at the report."].Value;
+    }
+  }
+
+  private async Task ExportAsync()
+  {
+    await RunAsync(async () =>
+    {
+      var data = await Api.ExportMyDataAsync();
+      var json = System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+      await JS.InvokeVoidAsync("chatDownload", "my-chat-messages.json", json);
+    });
+  }
+
+  private async Task EraseAsync()
+  {
+    await RunAsync(async () =>
+    {
+      var result = await Api.EraseMyMessagesAsync();
+      _eraseDone = result.Pending ? L["Some of your messages are under a legal hold; they will be erased when it ends."].Value : L["Your messages were erased."].Value;
+      _eraseConfirm = false;
+      await LoadChatsAsync();
+      if (_current is not null) await ReloadMessagesAsync();
+    });
+  }
+
+  private async Task ShowModerationAsync()
+  {
+    _showMod = true;
+    _showData = false;
+    _showChannels = false;
+    _showExternal = false;
+    await RunAsync(LoadModerationAsync);
+  }
+
+  private async Task LoadModerationAsync()
+  {
+    _reports = [.. await Api.ListReportsAsync(null, 50)];
+    _holds = [.. await Api.ListHoldsAsync()];
+    _audit = [.. await Api.ListAuditAsync(50)];
+  }
+
+  private async Task ResolveAsync(ReportDto report, string action) =>
+    await RunAsync(() => Api.ResolveReportAsync(report.Id, new ResolveRequest { Action = action, Note = _modReason }), LoadModerationAsync);
+
+  private async Task ReadContextAsync(ReportDto report)
+  {
+    if (string.IsNullOrWhiteSpace(_modReason)) { Error = L["Say why you need to read the conversation."].Value; return; }
+    await RunAsync(async () => { _context = [.. await Api.ReadReportContextAsync(report.Id, new ContextRequest { Reason = _modReason })]; _contextOf = report.Id; _audit = [.. await Api.ListAuditAsync(50)]; });
+  }
+
+  private async Task HoldAsync(string scope, string target)
+  {
+    if (string.IsNullOrWhiteSpace(_modReason)) { Error = L["A hold needs a reason."].Value; return; }
+    await RunAsync(() => Api.CreateHoldAsync(new HoldRequest { Scope = scope, Target = target, Reason = _modReason }), LoadModerationAsync);
+  }
+
+  private async Task ReleaseAsync(HoldDto hold) => await RunAsync(() => Api.ReleaseHoldAsync(hold.Id), LoadModerationAsync);
 
   // ---- calls (T5a): one call at a time between two people of a direct chat; the page signals through the API, call.js owns the browser objects.
   private const string Audio = "audio", Video = "video";
@@ -533,6 +708,8 @@
     if (!firstRender) return;
     _me = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
     await RunAsync(LoadChatsAsync);
+    try { await Api.ListReportsAsync("open", 1); _canModerate = true; }
+    catch (ChatApiException) { _canModerate = false; } // 403: no chat.audit, no Moderation tab
     _loaded = true;
     await SubscribeAsync();
     _beat = new System.Threading.Timer(_ => _ = BeatAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(30));
@@ -860,6 +1037,8 @@
   {
     _showChannels = true;
     _showExternal = false;
+    _showData = false;
+    _showMod = false;
     await RunAsync(async () => _channels = [.. await Api.ListChannelsAsync(null)]);
   }
 
@@ -869,6 +1048,8 @@
   {
     _showExternal = true;
     _showChannels = false;
+    _showData = false;
+    _showMod = false;
     await RunAsync(async () =>
     {
       _profile = await Api.GetChatProfileAsync();

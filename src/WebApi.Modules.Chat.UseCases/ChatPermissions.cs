@@ -12,6 +12,7 @@ public static class ChatPermissions
     public const string Manage = "chat.manage";
     public const string System = "chat.system";
     public const string Call = "chat.call";
+    public const string Audit = "chat.audit";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -19,6 +20,7 @@ public static class ChatPermissions
         new(Send, "Start chats and write messages.") { BlockedWhileActing = true },
         new(Manage, "Create groups.") { BlockedWhileActing = true },
         new(System, "Write system messages into channels and groups (for workflows and services).") { BlockedWhileActing = true },
-        new(Call, "Place and answer audio and video calls in direct chats.") { BlockedWhileActing = true }
+        new(Call, "Place and answer audio and video calls in direct chats.") { BlockedWhileActing = true },
+        new(Audit, "Moderate: see reports, remove reported messages, place legal holds, read the audit log (every read is audited).") { BlockedWhileActing = true }
     ];
 }

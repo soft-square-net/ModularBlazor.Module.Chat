@@ -111,6 +111,17 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         if (ExternalId.Length > 0 && SenderId == by) PeerPending = true;
     }
 
+    /// <summary>A moderator removes the text in this organisation's copy (the other tenant's copy of an external chat is theirs).</summary>
+    public void RemoveByModerator(DateTimeOffset now)
+    {
+        if (IsDeleted) return;
+        Text = "";
+        SearchText = "";
+        MentionsCsv = "";
+        AttachmentsJson = "";
+        DeletedAt = now;
+    }
+
     /// <summary>Retention: removes an old message the same way a delete does, by nobody in particular.</summary>
     public void Purge(DateTimeOffset now)
     {

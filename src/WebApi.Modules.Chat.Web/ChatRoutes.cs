@@ -1,5 +1,6 @@
 using Carter;
 using Chats = soft.square.net.WebApi.Modules.Chat.Web.Conversations;
+using Moderations = soft.square.net.WebApi.Modules.Chat.Web.Moderation;
 using Calls = soft.square.net.WebApi.Modules.Chat.Web.Calls;
 using Activities = soft.square.net.WebApi.Modules.Chat.Web.Activity;
 using Externals = soft.square.net.WebApi.Modules.Chat.Web.External;
@@ -51,6 +52,19 @@ public sealed class ChatRoutes : ICarterModule
         Activities.ListNotices.Map(activity);
         Activities.Heartbeat.Map(activity);
         Activities.GetPresence.Map(activity);
+
+        Moderations.ReportMessage.Map(chats);
+        var moderation = app.MapGroup("/moderation").WithTags("Moderation").AddEndpointFilter<ChatProblemsFilter>();
+        Moderations.ListReports.Map(moderation);
+        Moderations.ResolveReport.Map(moderation);
+        Moderations.ReadContext.Map(moderation);
+        Moderations.ListHolds.Map(moderation);
+        Moderations.CreateHold.Map(moderation);
+        Moderations.ReleaseHold.Map(moderation);
+        Moderations.ListAudit.Map(moderation);
+        var mine = app.MapGroup("/me").WithTags("MyData").AddEndpointFilter<ChatProblemsFilter>();
+        Moderations.ExportMyData.Map(mine);
+        Moderations.EraseMyMessages.Map(mine);
 
         var calls = app.MapGroup("/calls").WithTags("Calls").AddEndpointFilter<ChatProblemsFilter>();
         Calls.GetIce.Map(calls);
