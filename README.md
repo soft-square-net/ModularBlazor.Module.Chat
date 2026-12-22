@@ -200,3 +200,15 @@ Audio and video calls between **two members of one tenant**, started from a dire
 **Error messages.** The page shows the server's own sentence, translated through `i18n/ar.json` (the key is the English text), with no status code in front. A new server message needs an entry there to read well in Arabic.
 
 **Installed modules keep their stored settings.** The client-modules catalog stores a module's settings (styles, scripts, routes) when it is first installed; a later attribute change (for example a new `Scripts` entry) does not reach an existing install until the module is uploaded again or the entry is cleared (in the playground: delete `playground/.data/client-modules`). Calls and the data download need `call.js`.
+
+## Group calls (T7)
+
+Groups and channels of one organisation can call each other on a **self-hosted media server** (LiveKit, Apache-2.0). One-to-one calls (T5a, T5b) are unchanged and stay peer to peer.
+
+- **Settings** (`Chat:SfuUrl` like `wss://sfu.example.org`, `Chat:SfuApiKey`, `Chat:SfuApiSecret`, optional `SfuTokenMinutes`, `GroupCallRingLimit`). Empty: the group call buttons are hidden and `POST /calls/room` answers 403. Keep the secret in the host's secrets, never in the repository.
+- **Join**: `POST /calls/room { conversationId, media, ring }` checks the person is a member of that group or channel, then returns the server's address and a join token (HS256 JWT, valid for 10 minutes, for that one room only; group owners also get the right to mute and remove people). The module is the only door: the media server has no accounts.
+- **Ring**: starting a call (`ring: true`) sends a `chat.group-call` notice to the other members (Join / Ignore, gone after 60 seconds). A running call is not rung again.
+- **History**: the media server posts to `POST /api/chat/calls/webhook` (room started, person joined, room finished). The request is anonymous and without a tenant: its signature (signed with the API secret, carrying the SHA-256 of the body) is the proof, and the tenant comes from the room name `chat-{tenant}-{conversation}`. `GET /calls/history/{conversationId}` lists the latest calls (who started, when, how long, most people at once). Point the media server's webhook to that URL and give it the same key and secret.
+- **Not stored or done**: no recording, no media on the server, no calls across organisations (they stay one-to-one, T5b).
+- **Playground**: starts a `livekit/livekit-server` container (pinned version, placeholder key and secret that exist only there, webhook back to the host). `Playground:Sfu=off` skips it. Media can only be tried on a real device: the in-app browser pane blocks the microphone and camera.
+- The client library `lib/livekit-client.umd.js` (LiveKit client 2.26.3, Apache-2.0, licence next to it) is loaded on the first group call.

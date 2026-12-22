@@ -51,6 +51,27 @@
       </div>
     </section>
   }
+  @if (_ringing is { } ringing && _room is null && _call is null)
+  {
+    <section class="ch-call ch-ringing" role="alert">
+      <strong dir="auto">@ringing.Name</strong>
+      <span>@(ringing.Media == Video ? L["started a video call in"].Value : L["started an audio call in"].Value) <span dir="auto">@ringing.Title</span></span>
+      <button type="button" class="mud-button-root mud-button-filled mud-button-success mud-button-small" @onclick="JoinRingingAsync">@L["Join"]</button>
+      <button type="button" class="mud-button-root mud-button-outlined mud-button-small" @onclick="IgnoreRinging">@L["Ignore"]</button>
+    </section>
+  }
+  @if (_room is { } room)
+  {
+    <section class="ch-call" aria-live="polite" aria-label="@L["Group call"]">
+      <div class="ch-call-head"><strong dir="auto">@RoomTitle(room)</strong> <span class="mn-muted">@(room.Active ? string.Format(L["In call, {0} here"].Value, room.Count) : L["Connecting…"].Value)</span></div>
+      <div id="ch-room-grid" class="ch-room-grid"></div>
+      <div class="ch-call-actions">
+        <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!room.Mic)" @onclick='() => ToggleRoomAsync("audio")'>@(room.Mic ? L["Mute"] : L["Unmute"])</button>
+        @if (room.Media == Video) { <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!room.Cam)" @onclick='() => ToggleRoomAsync("video")'>@(room.Cam ? L["Camera off"] : L["Camera on"])</button> }
+        <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="LeaveRoomAsync">@L["Leave call"]</button>
+      </div>
+    </section>
+  }
   @if (_callNote is not null) { <p class="mud-typography mud-typography-body2 mn-muted" role="status">@_callNote</p> }
 
   @if (Error is not null)
@@ -308,14 +329,31 @@
           <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)@if (IsOnline(_current)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</h2>
           @if (_current.Kind is "direct" or "external")
           {
-            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Audio call"]" title="@L["Audio call"]" @onclick='() => StartCallAsync(Audio)' disabled="@(Busy || _call is not null)">&#128222;</button>
-            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Video call"]" title="@L["Video call"]" @onclick='() => StartCallAsync(Video)' disabled="@(Busy || _call is not null)">&#127909;</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Audio call"]" title="@L["Audio call"]" @onclick='() => StartCallAsync(Audio)' disabled="@(Busy || _call is not null || _room is not null)">&#128222;</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Video call"]" title="@L["Video call"]" @onclick='() => StartCallAsync(Video)' disabled="@(Busy || _call is not null || _room is not null)">&#127909;</button>
           }
           @if (_current.Kind is "group" or "channel")
           {
+            @if (_groupCalls)
+            {
+              <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group audio call"]" title="@L["Group audio call"]" @onclick='() => StartRoomAsync(Audio, true)' disabled="@(Busy || _call is not null || _room is not null)">&#128222;</button>
+              <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group video call"]" title="@L["Group video call"]" @onclick='() => StartRoomAsync(Video, true)' disabled="@(Busy || _call is not null || _room is not null)">&#127909;</button>
+            }
             <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="LeaveAsync" disabled="@Busy">@L["Leave"]</button>
           }
         </div>
+        @if (_groupCalls && _history.Count > 0)
+        {
+          <details class="ch-calls">
+            <summary>@string.Format(L["Calls ({0})"].Value, _history.Count)</summary>
+            <ul>
+              @foreach (var past in _history)
+              {
+                <li><span dir="auto">@(past.StartedByName ?? "—")</span> · @past.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") · @(past.EndedAt is { } end ? string.Format(L["{0} min"].Value, Math.Max(1, (int)(end - past.StartedAt).TotalMinutes)) : L["running"].Value) · @string.Format(L["{0} people"].Value, past.Peak)</li>
+              }
+            </ul>
+          </details>
+        }
         @if (_hasMore)
         {
           <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="LoadOlderAsync" disabled="@Busy">@L["Older messages"]</button>
@@ -619,7 +657,7 @@
   {
     if (signal.Type == "ring")
     {
-      if (_call is not null)
+      if (_call is not null || _room is not null)
       {
         try { await Api.CallSignalAsync(new CallSignalRequest { ConversationId = signal.ConversationId, CallId = signal.CallId, Type = "busy" }); } catch (Exception) { }
         return;
@@ -705,6 +743,127 @@
     await InvokeAsync(StateHasChanged);
   }
 
+  // ---------------------------------------------------------------- group calls (T7)
+
+  private sealed class RoomState
+  {
+    public required int ChatId { get; init; }
+    public required string Media { get; init; }
+    public bool Active { get; set; }
+    public int Count { get; set; } = 1;
+    public bool Mic { get; set; } = true;
+    public bool Cam { get; set; } = true;
+  }
+
+  private sealed record LiveGroupCall(int ConversationId, string From, string Name, string? Media, string? Title);
+
+  private RoomState? _room;
+  private LiveGroupCall? _ringing;
+  private bool _groupCalls;
+  private IReadOnlyList<CallDto> _history = [];
+
+  private string RoomTitle(RoomState room) => _chats.FirstOrDefault(c => c.Id == room.ChatId) is { } chat ? TitleOf(chat) : L["Group call"].Value;
+
+  private async Task LoadCallConfigAsync()
+  {
+    try { _groupCalls = (await Api.GetCallConfigAsync()).GroupCalls; }
+    catch (ChatApiException) { _groupCalls = false; }
+  }
+
+  private async Task LoadHistoryAsync()
+  {
+    _history = [];
+    if (!_groupCalls || _current is not { Kind: "group" or "channel" } chat) return;
+    try { _history = [.. await Api.ListCallsAsync(chat.Id)]; }
+    catch (ChatApiException) { /* history is a nicety */ }
+  }
+
+  /// <summary>Joins (or, with <paramref name="ring"/>, starts) the group call of the open chat, or of the chat the notice came from.</summary>
+  private async Task StartRoomAsync(string media, bool ring, int? chatId = null)
+  {
+    var id = chatId ?? _current?.Id;
+    if (id is null || _room is not null || _call is not null) return;
+    _callNote = null;
+    _ringing = null;
+    _room = new RoomState { ChatId = id.Value, Media = media };
+    _self ??= DotNetObjectReference.Create(this);
+    try
+    {
+      var room = await Api.JoinRoomAsync(new JoinRoomRequest { ConversationId = id.Value, Media = media, Ring = ring });
+      await InvokeAsync(StateHasChanged);
+      await Task.Delay(30); // let the grid render before call.js fills it
+      var error = await JS.InvokeAsync<string>("chatRoom.join", _self, room.Url, room.Token, media == Video);
+      if (error.Length == 0) { if (_room is { } r) r.Active = true; return; }
+      await EndRoomAsync(error switch
+      {
+        "denied" => L["The microphone or camera is blocked in this browser."].Value,
+        "nodevice" => L["No microphone or camera was found."].Value,
+        "connect" => L["The call server could not be reached."].Value,
+        _ => L["This browser cannot make calls."].Value
+      });
+    }
+    catch (ChatApiException ex) when (!_disposed)
+    {
+      await EndRoomAsync(Describe(ex));
+    }
+    catch (Exception) when (!_disposed)
+    {
+      await EndRoomAsync(L["Calls are not available."].Value);
+    }
+  }
+
+  private Task JoinRingingAsync() => _ringing is { } ringing ? StartRoomAsync(ringing.Media == Video ? Video : Audio, false, ringing.ConversationId) : Task.CompletedTask;
+
+  private void IgnoreRinging() => _ringing = null;
+
+  private Task LeaveRoomAsync() => EndRoomAsync(null);
+
+  private async Task EndRoomAsync(string? note)
+  {
+    var room = _room;
+    _room = null;
+    _callNote = note;
+    try { await JS.InvokeVoidAsync("chatRoom.leave"); } catch (Exception) { /* page leaving */ }
+    if (room is not null && _current?.Id == room.ChatId) { await LoadHistoryAsync(); }
+  }
+
+  private async Task ToggleRoomAsync(string kind)
+  {
+    if (_room is not { } room) return;
+    var on = await JS.InvokeAsync<bool>("chatRoom.toggle", kind);
+    if (kind == "audio") room.Mic = on; else room.Cam = on;
+  }
+
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnRoomCount(int count)
+  {
+    if (_room is { } room) { room.Count = Math.Max(1, count); await InvokeAsync(StateHasChanged); }
+  }
+
+  /// <summary>The media server dropped us (the connection is gone for good).</summary>
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnRoomEnded()
+  {
+    if (_room is null) return;
+    _room = null;
+    _callNote = L["The call ended."].Value;
+    await InvokeAsync(async () => { await LoadHistoryAsync(); StateHasChanged(); });
+  }
+
+  private CancellationTokenSource? _ringingExpiry;
+
+  private void ShowRinging(LiveGroupCall call)
+  {
+    if (_room is not null || _call is not null) return;
+    _ringing = call;
+    _ringingExpiry?.Cancel();
+    _ringingExpiry = new CancellationTokenSource();
+    _ = Task.Delay(TimeSpan.FromSeconds(60), _ringingExpiry.Token).ContinueWith(async t =>
+    {
+      if (!t.IsCanceled && _ringing == call) await InvokeAsync(() => { _ringing = null; StateHasChanged(); });
+    }, TaskScheduler.Default);
+  }
+
   private bool IsOwner => _current?.Members.FirstOrDefault(m => m.UserId == _me)?.Role == "owner";
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -712,6 +871,7 @@
     if (!firstRender) return;
     _me = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
     await RunAsync(LoadChatsAsync);
+    await LoadCallConfigAsync();
     try { await Api.ListReportsAsync("open", 1); _canModerate = true; }
     catch (ChatApiException) { _canModerate = false; } // 403: no chat.audit, no Moderation tab
     _loaded = true;
@@ -753,6 +913,12 @@
     if (message.Type == "chat.call")
     {
       if (message.Read<LiveCall>() is { } signal) await OnCallSignalAsync(signal);
+      await InvokeAsync(StateHasChanged);
+      return;
+    }
+    if (message.Type == "chat.group-call")
+    {
+      if (message.Read<LiveGroupCall>() is { } ring) ShowRinging(ring);
       await InvokeAsync(StateHasChanged);
       return;
     }
@@ -836,6 +1002,7 @@
       if (_messages.Count > 0) await Api.MarkReadAsync(id, new ReadUpTo { Seq = _messages[^1].Seq });
       await LoadChatsAsync();
       _current = _chats.FirstOrDefault(c => c.Id == id) ?? _current;
+      await LoadHistoryAsync();
     });
   }
 
@@ -1177,6 +1344,8 @@
     {
       try { await SignalAsync(open, "hangup"); await JS.InvokeVoidAsync("chatCall.close"); } catch (Exception) { /* leaving anyway */ }
     }
+    _ringingExpiry?.Cancel();
+    if (_room is not null) { try { await JS.InvokeVoidAsync("chatRoom.leave"); } catch (Exception) { /* leaving anyway */ } }
     _self?.Dispose();
     if (_beat is not null) await _beat.DisposeAsync();
     if (_subscription is not null) await _subscription.DisposeAsync();

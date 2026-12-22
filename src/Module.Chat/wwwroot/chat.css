@@ -79,3 +79,12 @@
 .ch-context { margin: 4px 0; padding-inline-start: 20px; font-size: 0.9em; }
 .ch-context .ch-active { font-weight: 600; }
 .ch-report-btn { opacity: 0.6; }
+
+.ch-ringing { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ch-room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.ch-tile { margin: 0; position: relative; background: #000; border-radius: 6px; min-block-size: 110px; overflow: hidden; display: grid; place-items: center; outline: 2px solid transparent; }
+.ch-tile.ch-speaking { outline-color: var(--mud-palette-success, #3dcb6c); }
+.ch-tile video { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.ch-tile figcaption { position: absolute; inset-inline-start: 6px; inset-block-end: 4px; color: #fff; font-size: .8rem; text-shadow: 0 0 3px #000; }
+.ch-calls { margin-block: 4px 8px; font-size: .9rem; }
+.ch-calls ul { margin: 4px 0 0; padding-inline-start: 18px; }

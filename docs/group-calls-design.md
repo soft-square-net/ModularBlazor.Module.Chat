@@ -1,6 +1,6 @@
 # T7 — Group calls (design, not built)
 
-Status: proposal for approval. Nothing here is coded.
+Status: approved 2026-12-22 and built as described (see the README, "Group calls (T7)"). Decisions: LiveKit, groups and channels of one tenant, call history included, a LiveKit container in the playground.
 
 ## Why a media server
 

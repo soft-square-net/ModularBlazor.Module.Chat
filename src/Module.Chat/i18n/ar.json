@@ -211,5 +211,20 @@
   "Your account lacks the permission for this.": "حسابك لا يملك الصلاحية لهذا.",
   "Not found.": "غير موجود.",
   "Two changes raced. Try again.": "تعارض تغييران. حاول مرة أخرى.",
-  "The gateway is not reachable": "تعذّر الوصول إلى البوابة"
+  "The gateway is not reachable": "تعذّر الوصول إلى البوابة",
+  "started a video call in": "بدأ مكالمة فيديو في",
+  "started an audio call in": "بدأ مكالمة صوتية في",
+  "Ignore": "تجاهل",
+  "Group call": "مكالمة جماعية",
+  "In call, {0} here": "في المكالمة، {0} حاضرون",
+  "Leave call": "مغادرة المكالمة",
+  "Group audio call": "مكالمة صوتية جماعية",
+  "Group video call": "مكالمة فيديو جماعية",
+  "Calls ({0})": "المكالمات ({0})",
+  "{0} min": "{0} د",
+  "running": "جارية",
+  "{0} people": "{0} أشخاص",
+  "The call server could not be reached.": "تعذّر الوصول إلى خادم المكالمات.",
+  "Group calls are for groups and channels.": "المكالمات الجماعية للمجموعات والقنوات.",
+  "Group calls need a media server.": "المكالمات الجماعية تحتاج إلى خادم وسائط."
 }
