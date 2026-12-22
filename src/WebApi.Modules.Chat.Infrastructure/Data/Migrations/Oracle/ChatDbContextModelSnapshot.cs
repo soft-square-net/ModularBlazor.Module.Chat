@@ -58,6 +58,18 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .IsConcurrencyToken()
                         .HasColumnType("NUMBER(19)");
 
+                    b.Property<string>("PeerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("NVARCHAR2(120)");
+
+                    b.Property<string>("PeerTenantId")
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("PeerUserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
                     b.Property<string>("TenantId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -69,10 +81,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Key")
-                        .IsUnique();
-
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Key")
+                        .IsUnique();
 
                     b.ToTable("chat_conversations", (string)null);
                 });
@@ -144,10 +156,18 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.Property<DateTimeOffset?>("EditedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
                     b.Property<string>("MentionsCsv")
                         .IsRequired()
                         .HasMaxLength(1500)
                         .HasColumnType("NVARCHAR2(1500)");
+
+                    b.Property<bool>("PeerPending")
+                        .HasColumnType("BOOLEAN");
 
                     b.Property<string>("SearchText")
                         .IsRequired()
@@ -176,10 +196,189 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.HasIndex("TenantId");
 
+                    b.HasIndex("ConversationId", "ExternalId");
+
                     b.HasIndex("ConversationId", "Seq")
                         .IsUnique();
 
                     b.ToTable("chat_messages", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.ChatProfile", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Discoverable")
+                        .HasColumnType("BOOLEAN");
+
+                    b.Property<string>("Handle")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("NVARCHAR2(30)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Handle");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("chat_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.ExternalBlock", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("BlockedTenantId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("BlockedUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "UserId", "BlockedTenantId", "BlockedUserId")
+                        .IsUnique();
+
+                    b.ToTable("chat_external_blocks", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.ExternalInvitation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<int>("Direction")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("LocalUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("NVARCHAR2(200)");
+
+                    b.Property<string>("OtherName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("NVARCHAR2(120)");
+
+                    b.Property<string>("OtherTenantId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("NVARCHAR2(100)");
+
+                    b.Property<string>("OtherUserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.Property<string>("PairId")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<DateTimeOffset?>("RespondedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LocalUserId");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "PairId", "Direction")
+                        .IsUnique();
+
+                    b.ToTable("chat_external_invitations", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.ExternalPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("BOOLEAN");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<string>("TenantsCsv")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("NVARCHAR2(1500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("chat_external_policy", (string)null);
                 });
 
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.ConversationMember", b =>

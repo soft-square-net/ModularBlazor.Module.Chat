@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.Specifications;
 
 namespace soft.square.net.WebApi.Modules.Chat.IntegrationTests.Data;
 
@@ -198,5 +200,78 @@ public sealed class EfRepositoryConversations : IDisposable
         purged.IsDeleted.ShouldBeTrue();
         purged.Attachments.ShouldBeEmpty();
         (await new EfRepository<Message>(check).ListAsync(Ct)).Count(m => !m.IsDeleted).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ExternalChatsProfilesPoliciesInvitationsAndBlocksArePersistedPerTenant()
+    {
+        await using (var context = _database.For("acme"))
+        {
+            var profile = new ChatProfile("a");
+            profile.Set("Ann.Lee", true);
+            await new EfRepository<ChatProfile>(context).AddAsync(profile, Ct);
+            var policy = new ExternalPolicy();
+            policy.Set(true, ExternalMode.AllowList, ["globex"]);
+            await new EfRepository<ExternalPolicy>(context).AddAsync(policy, Ct);
+            await new EfRepository<ExternalInvitation>(context).AddAsync(ExternalInvitation.Incoming("p1", "a", "globex", "z", "Zed", "hi", Now), Ct);
+            await new EfRepository<ExternalBlock>(context).AddAsync(new ExternalBlock("a", "globex", "bad", Now), Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            (await new EfRepository<ChatProfile>(context).FirstOrDefaultAsync(new ProfileByHandleSpec("ann.lee"), Ct))!.UserId.ShouldBe("a");
+            var policy = (await new EfRepository<ExternalPolicy>(context).FirstOrDefaultAsync(new PolicySpec(), Ct))!;
+            policy.Allows("globex").ShouldBeTrue();
+            policy.Allows("initech").ShouldBeFalse();
+            (await new EfRepository<ExternalInvitation>(context).ListAsync(new InvitationsOfSpec("a"), Ct)).Single().OtherName.ShouldBe("Zed");
+            (await new EfRepository<ExternalInvitation>(context).FirstOrDefaultAsync(new InvitationByPairSpec("p1", InvitationDirection.Incoming), Ct)).ShouldNotBeNull();
+            (await new EfRepository<ExternalBlock>(context).FirstOrDefaultAsync(new BlockedSpec("a", "globex", "bad"), Ct)).ShouldNotBeNull();
+        }
+        await using var globex = _database.For("globex");
+        (await new EfRepository<ChatProfile>(globex).FirstOrDefaultAsync(new ProfileByHandleSpec("ann.lee"), Ct)).ShouldBeNull(); // each tenant sees only its own
+        (await new EfRepository<ExternalPolicy>(globex).FirstOrDefaultAsync(new PolicySpec(), Ct)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task BothTenantsKeepTheirOwnCopyOfAnExternalChatAndTheOutboxFindsPendingMessages()
+    {
+        int acmeChat, globexChat;
+        await using (var context = _database.For("acme"))
+        {
+            var chat = Conversation.StartExternal("a", "pair9", "globex", "z", "Zed", Now);
+            acmeChat = (await new EfRepository<Conversation>(context).AddAsync(chat, Ct)).Id;
+            var message = chat.Post("a", "salam", Now);
+            await new EfRepository<Message>(context).AddAsync(message, Ct);
+        }
+        string externalId;
+        await using (var context = _database.For("acme"))
+        {
+            var pending = await new EfRepository<Message>(context).ListAsync(new PendingExternalMessagesSpec(10), Ct);
+            pending.Count.ShouldBe(1);
+            externalId = pending[0].ExternalId;
+        }
+        await using (var context = _database.For("globex"))
+        {
+            var chat = Conversation.StartExternal("z", "pair9", "acme", "a", "Ann", Now);
+            globexChat = (await new EfRepository<Conversation>(context).AddAsync(chat, Ct)).Id;
+            var received = chat.ReceiveExternal(null, externalId, "salam", false, Now, Now);
+            await new EfRepository<Message>(context).AddAsync(received, Ct);
+        }
+        await using (var context = _database.For("globex"))
+        {
+            var chat = (await new EfRepository<Conversation>(context).FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey("pair9")), Ct))!;
+            chat.Id.ShouldBe(globexChat);
+            chat.UnreadFor("z").ShouldBe(1);
+            (await new EfRepository<Message>(context).FirstOrDefaultAsync(new MessageByExternalIdSpec(chat.Id, externalId), Ct))!.Text.ShouldBe("salam");
+            (await new EfRepository<Message>(context).ListAsync(new PendingExternalMessagesSpec(10), Ct)).ShouldBeEmpty(); // received, nothing to send back
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var message = (await new EfRepository<Message>(context).ListAsync(new PendingExternalMessagesSpec(10), Ct)).Single();
+            message.MarkDelivered();
+            await new EfRepository<Message>(context).UpdateAsync(message, Ct);
+        }
+        await using var check = _database.For("acme");
+        (await new EfRepository<Message>(check).ListAsync(new PendingExternalMessagesSpec(10), Ct)).ShouldBeEmpty();
+        acmeChat.ShouldBeGreaterThan(0);
     }
 }

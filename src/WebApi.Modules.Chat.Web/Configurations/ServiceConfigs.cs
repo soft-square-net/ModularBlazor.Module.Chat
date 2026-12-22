@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using soft.square.net.WebApi.Modules.Chat.Infrastructure;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web.Configurations;
 
@@ -19,6 +20,9 @@ public static class ServiceConfigs
         services.AddScoped<ChatNames>();
         services.AddScoped<ChatLive>();
         services.AddHostedService<ChatRetention>();
+        services.AddSingleton<IExternalPeers, TenantScopedPeers>();
+        services.AddScoped<ExternalSync>();
+        services.AddHostedService<ExternalOutbox>();
 
         // Services shared by several use cases go here (AddScoped<...>()); handlers themselves need no registration.
 

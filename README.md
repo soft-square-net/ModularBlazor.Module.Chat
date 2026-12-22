@@ -11,7 +11,7 @@ Chat between the users of a tenant, in Arabic and English (right-to-left and lef
 > conversations. **T2b:** a message can carry up to 5 files picked with Storage's `pick-files` dialog (Chat keeps the file id
 > and a name snapshot; Storage keeps the file and decides who may open it, so the recipient needs access there), and the
 > retention job removes the text of messages older than `Chat:RetentionDays` (0 = keep everything, the default).
-> Cross-tenant chat (T3), notifications and presence (T4) and calls (T5) come later.
+> **T3:** chats with people in other tenants, found by an opt-in **handle** (see "Chats with other organisations"). Notifications and presence (T4) and calls (T5) come later.
 > Design: `chat-module-design.md` in the shared workspace.
 
 ## Layout
@@ -149,3 +149,13 @@ a tag such as `v1.2.0`.
 | --- | --- | --- |
 | `Chat:RetentionDays` | `0` | Messages older than this lose their text, mentions and file links (a tombstone stays); 0 keeps everything |
 | `Chat:RetentionInterval` | `06:00:00` | How often the job runs (every active tenant, in batches of 500) |
+
+
+## Chats with other organisations (T3)
+
+Off by default. An administrator (`chat.manage`) switches it on for the tenant (`PUT /external/policy`): open, an allow list or a deny list of tenants.
+
+- **Finding people.** A person chooses a handle (3-30 characters: `a-z`, `0-9`, `.`, `_`, `-`) and whether others may find them (`PUT /external/me`). Someone invites by the exact handle (`POST /external/invitations`, note up to 200 characters, no links). The answer is always the same 202 text, whether or not anyone was reached; at most 10 invitations an hour. The handle is unique across tenants; the module asks the other active tenants through its own `IExternalPeers` seam (a tenant scope per tenant, never an endpoint).
+- **Email is not searched.** The platform has no way to look an email up across tenants (the user search works inside the caller's own tenant, and emails need `users.email.read`). Lookup by email needs a platform contract; until then, handle only.
+- **The chat.** Accepting makes a copy of the chat in each tenant's own database (key `x:{pair}`), text only. Messages, edits and deletes are pushed to the other tenant by message id (safe to repeat); what cannot be delivered stays pending and the `ExternalOutbox` job retries every minute. The receiver checks that the sender is the recorded peer and that its own policy still allows the sender's tenant.
+- **Not in T3:** blocking or reporting inside a running external chat, attachments across tenants, typing/presence, an audit trail.

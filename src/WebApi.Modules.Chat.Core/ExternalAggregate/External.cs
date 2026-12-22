@@ -1,0 +1,179 @@
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using System.Text.RegularExpressions;
+
+namespace soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
+
+/// <summary>
+/// A person's chat settings in their own tenant: whether other tenants may find them, and the handle (a username) they are
+/// found by. Nobody is discoverable until they choose to be. The handle is lower case: letters, digits, dot, dash and underscore.
+/// </summary>
+public sealed partial class ChatProfile : AggregateRoot<int>, ITenantOwned
+{
+    public const int HandleMaxLength = 30;
+    public const int HandleMinLength = 3;
+
+    private ChatProfile() { } // EF Core
+
+    public ChatProfile(string userId) => UserId = userId;
+
+    public string TenantId { get; set; } = "";
+    public string UserId { get; private set; } = "";
+    public string Handle { get; private set; } = "";
+    public bool Discoverable { get; private set; }
+
+    [GeneratedRegex("^[a-z0-9][a-z0-9._-]*$")]
+    private static partial Regex HandlePattern();
+
+    public static string NormalizeHandle(string? handle) => (handle ?? "").Trim().TrimStart('@').ToLowerInvariant();
+
+    public static bool IsValidHandle(string handle) =>
+        handle.Length is >= HandleMinLength and <= HandleMaxLength && HandlePattern().IsMatch(handle);
+
+    /// <summary>Choosing to be found needs a handle; a handle alone does nothing while <paramref name="discoverable"/> is false.</summary>
+    public void Set(string? handle, bool discoverable)
+    {
+        var clean = NormalizeHandle(handle);
+        if (clean.Length > 0 && !IsValidHandle(clean))
+            throw new DomainException($"A handle is {HandleMinLength} to {HandleMaxLength} characters: lower-case letters, digits, dot, dash or underscore.");
+        if (discoverable && clean.Length == 0) throw new DomainException("Choose a handle to be found by.");
+        Handle = clean;
+        Discoverable = discoverable;
+    }
+}
+
+public enum ExternalMode { Open = 0, AllowList = 1, DenyList = 2 }
+
+/// <summary>
+/// The tenant's rule for chats with other tenants (one row). Off until an administrator turns it on. With a list, the
+/// other tenant's id must be on it (allow) or must not be (deny). Needed on both sides: a chat works only while both tenants allow it.
+/// </summary>
+public sealed class ExternalPolicy : AggregateRoot<int>, ITenantOwned
+{
+    public const int ListMaxLength = 1500;
+
+    public string TenantId { get; set; } = "";
+    public bool Enabled { get; private set; }
+    public ExternalMode Mode { get; private set; }
+
+    /// <summary>Tenant ids, comma separated.</summary>
+    public string TenantsCsv { get; private set; } = "";
+
+    public IReadOnlyList<string> Tenants => TenantsCsv.Length == 0 ? [] : TenantsCsv.Split(',');
+
+    public void Set(bool enabled, ExternalMode mode, IEnumerable<string>? tenants)
+    {
+        var list = (tenants ?? []).Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().Order(StringComparer.Ordinal).ToList();
+        var csv = string.Join(',', list);
+        if (csv.Length > ListMaxLength) throw new DomainException("The tenant list is too long.");
+        Enabled = enabled;
+        Mode = mode;
+        TenantsCsv = csv;
+    }
+
+    public bool Allows(string otherTenantId)
+    {
+        if (!Enabled) return false;
+        var listed = Tenants.Contains(otherTenantId.Trim().ToLowerInvariant());
+        return Mode switch { ExternalMode.AllowList => listed, ExternalMode.DenyList => !listed, _ => true };
+    }
+
+    public static bool Allows(ExternalPolicy? policy, string otherTenantId) => policy?.Allows(otherTenantId) == true;
+}
+
+public enum InvitationDirection { Incoming = 0, Outgoing = 1 }
+
+public enum InvitationStatus { Pending = 0, Accepted = 1, Declined = 2, Blocked = 3 }
+
+/// <summary>
+/// One side's record of an invitation to chat with a person of another tenant. The invitee holds an Incoming one; the
+/// inviter holds an Outgoing one that stays "pending" (never "declined": a decline reads like no answer) and, when no
+/// reachable person was found, has no <see cref="OtherUserId"/>. Both records share <see cref="PairId"/>. Pending ones lapse after 14 days.
+/// </summary>
+public sealed class ExternalInvitation : AggregateRoot<int>, ITenantOwned
+{
+    public const int NoteMaxLength = 200;
+    public static readonly TimeSpan Lifetime = TimeSpan.FromDays(14);
+
+    private ExternalInvitation() { } // EF Core
+
+    public static ExternalInvitation Outgoing(string pairId, string fromUser, string? toTenant, string? toUser, string note, DateTimeOffset now) =>
+        new() { PairId = pairId, Direction = InvitationDirection.Outgoing, LocalUserId = fromUser, OtherTenantId = toTenant ?? "", OtherUserId = toUser ?? "", Note = CleanNote(note), CreatedAt = now };
+
+    public static ExternalInvitation Incoming(string pairId, string toUser, string fromTenant, string fromUser, string fromName, string note, DateTimeOffset now) =>
+        new()
+        {
+            PairId = pairId, Direction = InvitationDirection.Incoming, LocalUserId = toUser, OtherTenantId = fromTenant, OtherUserId = fromUser,
+            OtherName = fromName.Length > Conversation.TitleMaxLength ? fromName[..Conversation.TitleMaxLength] : fromName, Note = CleanNote(note), CreatedAt = now,
+        };
+
+    public string TenantId { get; set; } = "";
+    public string PairId { get; private set; } = "";
+    public InvitationDirection Direction { get; private set; }
+    public string LocalUserId { get; private set; } = "";
+    public string OtherTenantId { get; private set; } = "";
+    public string OtherUserId { get; private set; } = "";
+    public string OtherName { get; private set; } = "";
+    public string Note { get; private set; } = "";
+    public InvitationStatus Status { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? RespondedAt { get; private set; }
+
+    public bool IsExpired(DateTimeOffset now) => Status == InvitationStatus.Pending && now - CreatedAt > Lifetime;
+
+    public bool IsOpen(DateTimeOffset now) => Status == InvitationStatus.Pending && !IsExpired(now);
+
+    /// <summary>A note has no links: an invitation is the first contact between strangers.</summary>
+    public static string CleanNote(string? note)
+    {
+        var clean = note?.Trim() ?? "";
+        if (clean.Length > NoteMaxLength) throw new DomainException($"The note is at most {NoteMaxLength} characters.");
+        if (clean.Contains("://", StringComparison.Ordinal) || clean.Contains("www.", StringComparison.OrdinalIgnoreCase))
+            throw new DomainException("An invitation cannot contain links.");
+        return clean;
+    }
+
+    public void Accept(DateTimeOffset now) => Respond(InvitationStatus.Accepted, now);
+
+    public void Decline(DateTimeOffset now) => Respond(InvitationStatus.Declined, now);
+
+    public void Block(DateTimeOffset now) => Respond(InvitationStatus.Blocked, now);
+
+    private void Respond(InvitationStatus status, DateTimeOffset now)
+    {
+        if (Direction != InvitationDirection.Incoming) throw new DomainException("Only the invited person can answer an invitation.");
+        if (!IsOpen(now)) throw new DomainException("This invitation is no longer open.");
+        Status = status;
+        RespondedAt = now;
+    }
+
+    /// <summary>Outgoing side: the invitee accepted.</summary>
+    public void Accepted(string tenantId, string userId, string name, DateTimeOffset now)
+    {
+        if (Direction != InvitationDirection.Outgoing || Status != InvitationStatus.Pending) throw new DomainException("This invitation is no longer open.");
+        OtherTenantId = tenantId;
+        OtherUserId = userId;
+        OtherName = name.Length > Conversation.TitleMaxLength ? name[..Conversation.TitleMaxLength] : name;
+        Status = InvitationStatus.Accepted;
+        RespondedAt = now;
+    }
+}
+
+/// <summary>A person this user will never get an invitation from again (silently refused).</summary>
+public sealed class ExternalBlock : AggregateRoot<int>, ITenantOwned
+{
+    private ExternalBlock() { } // EF Core
+
+    public ExternalBlock(string userId, string blockedTenantId, string blockedUserId, DateTimeOffset now)
+    {
+        UserId = userId;
+        BlockedTenantId = blockedTenantId;
+        BlockedUserId = blockedUserId;
+        CreatedAt = now;
+    }
+
+    public string TenantId { get; set; } = "";
+    public string UserId { get; private set; } = "";
+    public string BlockedTenantId { get; private set; } = "";
+    public string BlockedUserId { get; private set; } = "";
+    public DateTimeOffset CreatedAt { get; private set; }
+}

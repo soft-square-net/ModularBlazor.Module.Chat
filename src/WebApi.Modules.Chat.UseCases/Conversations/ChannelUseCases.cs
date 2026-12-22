@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
@@ -100,7 +101,7 @@ public sealed class AddMembersHandler(IRepository<Conversation> chats, IAccessSc
 /// <summary>Edit your own message within the edit window.</summary>
 public sealed record EditMessageCommand(int ConversationId, long Seq, string Text, IReadOnlyList<string>? MentionIds) : ICommand<Result<MessageDto>>;
 
-public sealed class EditMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, IOptions<ChatOptions> options, ChatLive live, TimeProvider clock)
+public sealed class EditMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, IOptions<ChatOptions> options, ChatLive live, TimeProvider clock, ExternalSync? external = null)
     : ICommandHandler<EditMessageCommand, Result<MessageDto>>
 {
     public async ValueTask<Result<MessageDto>> Handle(EditMessageCommand command, CancellationToken ct)
@@ -115,6 +116,7 @@ public sealed class EditMessageHandler(IRepository<Conversation> chats, IReposit
         chat.MessageChanged(message);
         await messages.UpdateAsync(message, ct);
         await live.ChangedAsync(chat, message, ct);
+        if (external is not null) await external.PushAsync(chat, message, ct);
         return MessageDto.From(message);
     }
 }
@@ -122,7 +124,7 @@ public sealed class EditMessageHandler(IRepository<Conversation> chats, IReposit
 /// <summary>Delete a message: the sender, or the owner of the conversation. Leaves a tombstone.</summary>
 public sealed record DeleteMessageCommand(int ConversationId, long Seq) : ICommand<Result<MessageDto>>;
 
-public sealed class DeleteMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, ChatLive live, TimeProvider clock)
+public sealed class DeleteMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, ChatLive live, TimeProvider clock, ExternalSync? external = null)
     : ICommandHandler<DeleteMessageCommand, Result<MessageDto>>
 {
     public async ValueTask<Result<MessageDto>> Handle(DeleteMessageCommand command, CancellationToken ct)
@@ -137,6 +139,7 @@ public sealed class DeleteMessageHandler(IRepository<Conversation> chats, IRepos
         chat.MessageChanged(message);
         await messages.UpdateAsync(message, ct);
         await live.ChangedAsync(chat, message, ct);
+        if (external is not null) await external.PushAsync(chat, message, ct);
         return MessageDto.From(message);
     }
 }

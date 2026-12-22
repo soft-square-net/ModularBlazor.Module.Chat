@@ -77,3 +77,16 @@ public sealed class MessagesToPurgeSpec : Specification<Message>
     public MessagesToPurgeSpec(DateTimeOffset cutoff, int take) =>
         Query.Where(m => m.DeletedAt == null && m.CreatedAt < cutoff).OrderBy(m => m.Id).Take(take);
 }
+
+/// <summary>An external chat's message by the id both tenants know it by.</summary>
+public sealed class MessageByExternalIdSpec : SingleResultSpecification<Message>
+{
+    public MessageByExternalIdSpec(int conversationId, string externalId) =>
+        Query.Where(m => m.ConversationId == conversationId && m.ExternalId == externalId);
+}
+
+/// <summary>Sent messages (and edits, removals) the other tenant has not confirmed yet, oldest first.</summary>
+public sealed class PendingExternalMessagesSpec : Specification<Message>
+{
+    public PendingExternalMessagesSpec(int take) => Query.Where(m => m.PeerPending).OrderBy(m => m.Id).Take(take);
+}

@@ -85,11 +85,70 @@
       }
 
       <div class="ch-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="@(!_showChannels)" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "" : "ch-active")" @onclick="() => _showChannels = false">@L["Chats"]</button>
+        <button type="button" role="tab" aria-selected="@(!_showChannels && !_showExternal)" class="mud-button-root mud-button-text mud-button-small @(_showChannels || _showExternal ? "" : "ch-active")" @onclick="() => { _showChannels = false; _showExternal = false; }">@L["Chats"]</button>
         <button type="button" role="tab" aria-selected="@_showChannels" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "ch-active" : "")" @onclick="ShowChannelsAsync">@L["Channels"]</button>
+        <button type="button" role="tab" aria-selected="@_showExternal" class="mud-button-root mud-button-text mud-button-small @(_showExternal ? "ch-active" : "")" @onclick="ShowExternalAsync">@L["Other organisations"]</button>
       </div>
 
-      @if (_showChannels)
+      @if (_showExternal)
+      {
+        @if (_profile is { ExternalEnabled: false })
+        {
+          <p class="mn-muted">@L["Chats with other organisations are switched off for your organisation."]</p>
+        }
+        else if (_profile is not null)
+        {
+          <form class="ch-group" @onsubmit="SaveProfileAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label" for="ch-handle">@L["Your handle"]</label>
+            <input id="ch-handle" class="mud-input-slot" dir="ltr" maxlength="30" @bind="_handle" placeholder="@L["letters, digits, dot, dash"]" />
+            <label class="ch-check"><input type="checkbox" @bind="_discoverable" /> @L["People in other organisations can find me by this handle"]</label>
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Save"]</button>
+          </form>
+          <form class="ch-group" @onsubmit="InviteAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label" for="ch-invitehandle">@L["Invite someone by handle"]</label>
+            <input id="ch-invitehandle" class="mud-input-slot" dir="ltr" maxlength="31" @bind="_inviteHandle" required />
+            <input class="mud-input-slot" dir="auto" maxlength="200" @bind="_inviteNote" placeholder="@L["A short note (no links)"]" aria-label="@L["A short note (no links)"]" />
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Send invitation"]</button>
+          </form>
+        }
+        @if (_policy is not null)
+        {
+          <form class="ch-group" @onsubmit="SavePolicyAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label">@L["Rule for your organisation"]</label>
+            <label class="ch-check"><input type="checkbox" @bind="_policyEnabled" /> @L["Allow chats with other organisations"]</label>
+            <select class="mud-input-slot" aria-label="@L["Which organisations"]" @bind="_policyMode">
+              <option value="open">@L["Any organisation"]</option>
+              <option value="allowlist">@L["Only the organisations listed"]</option>
+              <option value="denylist">@L["All except the organisations listed"]</option>
+            </select>
+            <input class="mud-input-slot" dir="ltr" maxlength="400" @bind="_policyTenants" placeholder="@L["tenant ids, comma separated"]" aria-label="@L["tenant ids, comma separated"]" />
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Save"]</button>
+          </form>
+        }
+        <ul class="ch-list">
+          @foreach (var invitation in _invitations)
+          {
+            <li class="ch-invite">
+              @if (invitation.Direction == "incoming")
+              {
+                <span class="ch-name" dir="auto">@invitation.OtherName</span>
+                @if (!string.IsNullOrEmpty(invitation.Note)) { <span class="ch-preview mn-muted" dir="auto">@invitation.Note</span> }
+                <span class="ch-actions">
+                  <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Accept)">@L["Accept"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Decline)">@L["Decline"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Block)">@L["Block"]</button>
+                </span>
+              }
+              else
+              {
+                <span class="mn-muted">@L["Invitation sent, waiting"]@(string.IsNullOrEmpty(invitation.Note) ? "" : " · " + invitation.Note)</span>
+              }
+            </li>
+          }
+          @if (_invitations.Count == 0) { <li class="mn-muted ch-empty">@L["No invitations."]</li> }
+        </ul>
+      }
+      else if (_showChannels)
       {
         <form class="ch-group" @onsubmit="CreateChannelAsync" @onsubmit:preventDefault>
           <label class="mud-input-label" for="ch-newchannel">@L["New channel"]</label>
@@ -116,7 +175,7 @@
         {
           <li>
             <button type="button" class="ch-row @(chat.Id == _current?.Id ? "ch-active" : "")" @onclick="() => OpenAsync(chat.Id)">
-              <span class="ch-name" dir="auto">@TitleOf(chat)</span>
+              <span class="ch-name" dir="auto">@(chat.Kind == "external" ? "\u2197 " : "")@TitleOf(chat)</span>
               @if (chat.Unread > 0) { <span class="ch-badge" aria-label="@L["Unread"]">@chat.Unread</span> }
               <span class="ch-preview mn-muted" dir="auto">@chat.LastMessagePreview</span>
             </button>
@@ -136,7 +195,7 @@
       {
         <div class="ch-titlebar">
           <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)</h2>
-          @if (_current.Kind != "direct")
+          @if (_current.Kind is "group" or "channel")
           {
             <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="LeaveAsync" disabled="@Busy">@L["Leave"]</button>
           }
@@ -150,7 +209,7 @@
           {
             var mine = message.SenderId == _me;
             <li class="ch-message @(mine ? "ch-mine" : "ch-theirs")">
-              @if (!mine && _current.Kind != "direct") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
+              @if (!mine && _current.Kind is "group" or "channel") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
               @if (message.Deleted)
               {
                 <span class="ch-text ch-deleted">@L["This message was deleted."]</span>
@@ -198,7 +257,10 @@
               }
             </select>
           }
+          @if (_current.Kind != "external")
+          {
           <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Attach files"]" title="@(Dialogs.IsAvailable("Module.Storage/pick-files") ? L["Attach files"] : L["Files are not available: the Storage module is not installed."])" @onclick="AttachAsync" disabled="@(Busy || !Dialogs.IsAvailable("Module.Storage/pick-files"))">&#128206;</button>
+          }
           <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
                     @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
           <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || (string.IsNullOrWhiteSpace(_draft) && _draftFiles.Count == 0))">@L["Send"]</button>
@@ -229,7 +291,13 @@
   private List<PersonDto>? _people;
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
-  private bool _showChannels;
+  private const string Accept = "accept", Decline = "decline", Block = "block";
+  private bool _showChannels, _showExternal;
+  private ChatProfileDto? _profile;
+  private ExternalPolicyDto? _policy;
+  private List<InvitationDto> _invitations = [];
+  private string _handle = "", _inviteHandle = "", _inviteNote = "", _policyMode = "open", _policyTenants = "";
+  private bool _discoverable, _policyEnabled;
   private readonly List<MessageAttachment> _draftFiles = [];
   private List<ChannelDto> _channels = [];
   private string _channelTitle = "", _messageQuery = "";
@@ -274,7 +342,8 @@
   {
     if (_disposed) return;
     var notice = message.Read<LiveNotice>();
-    if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
+    if (message.Type == "chat.invitation") { if (_showExternal) await LoadInvitationsAsync(); }
+    else if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
     else if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
     else await RefreshListAsync();
     await InvokeAsync(StateHasChanged);
@@ -498,8 +567,72 @@
   private async Task ShowChannelsAsync()
   {
     _showChannels = true;
+    _showExternal = false;
     await RunAsync(async () => _channels = [.. await Api.ListChannelsAsync(null)]);
   }
+
+  private async Task LoadInvitationsAsync() => _invitations = [.. await Api.ListInvitationsAsync()];
+
+  private async Task ShowExternalAsync()
+  {
+    _showExternal = true;
+    _showChannels = false;
+    await RunAsync(async () =>
+    {
+      _profile = await Api.GetChatProfileAsync();
+      _handle = _profile.Handle;
+      _discoverable = _profile.Discoverable;
+      await LoadInvitationsAsync();
+      try
+      {
+        _policy = await Api.GetExternalPolicyAsync(); // administrators only: others get 403 and no rule form
+        _policyEnabled = _policy.Enabled;
+        _policyMode = _policy.Mode;
+        _policyTenants = string.Join(", ", _policy.Tenants);
+      }
+      catch (ChatApiException ex) when (ex.StatusCode is 403 or 401) { _policy = null; }
+    });
+  }
+
+  private async Task SaveProfileAsync() =>
+    await RunAsync(async () =>
+    {
+      _profile = await Api.SetChatProfileAsync(new ProfileBody { Handle = _handle, Discoverable = _discoverable });
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+
+  private async Task SavePolicyAsync() =>
+    await RunAsync(async () =>
+    {
+      var tenants = _policyTenants.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants });
+      _profile = await Api.GetChatProfileAsync();
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+
+  private async Task InviteAsync() =>
+    await RunAsync(async () =>
+    {
+      var sent = await Api.SendInvitationAsync(new InvitationBody { Handle = _inviteHandle.Trim(), Note = _inviteNote });
+      _inviteHandle = _inviteNote = "";
+      await LoadInvitationsAsync();
+      await MudTail.ToastAsync(sent.Message, "info");
+    });
+
+  private async Task AnswerAsync(int id, string action) =>
+    await RunAsync(async () =>
+    {
+      if (action == Accept)
+      {
+        var chat = await Api.AcceptInvitationAsync(id);
+        _showExternal = false;
+        await LoadChatsAsync();
+        await OpenAsync(chat.Id);
+        return;
+      }
+      if (action == Decline) await Api.DeclineInvitationAsync(id); else await Api.BlockInvitationAsync(id);
+      await LoadInvitationsAsync();
+    });
 
   private async Task CreateChannelAsync() =>
     await RunAsync(async () =>
@@ -554,7 +687,7 @@
 
   /// <summary>A direct chat is titled with the other person; a group with its name.</summary>
   private string TitleOf(ConversationDto chat) =>
-    chat.Kind != "direct" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
+    chat.Kind == "external" ? chat.PeerName ?? "" : chat.Kind != "direct" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
 
   private string NameOf(string userId) => _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
 

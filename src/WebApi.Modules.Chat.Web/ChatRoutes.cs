@@ -1,5 +1,6 @@
 using Carter;
 using Chats = soft.square.net.WebApi.Modules.Chat.Web.Conversations;
+using Externals = soft.square.net.WebApi.Modules.Chat.Web.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web;
 
@@ -30,6 +31,17 @@ public sealed class ChatRoutes : ICarterModule
 
         var people = app.MapGroup("/people").WithTags("People").AddEndpointFilter<ChatProblemsFilter>();
         Chats.FindPeople.Map(people);
+
+        var external = app.MapGroup("/external").WithTags("External").AddEndpointFilter<ChatProblemsFilter>();
+        Externals.GetPolicy.Map(external);
+        Externals.SetPolicy.Map(external);
+        Externals.GetProfile.Map(external);
+        Externals.SetProfile.Map(external);
+        Externals.ListInvitations.Map(external);
+        Externals.SendInvitation.Map(external);
+        Externals.AcceptInvitation.Map(external);
+        Externals.DeclineInvitation.Map(external);
+        Externals.BlockInvitation.Map(external);
 
         var search = app.MapGroup("/search").WithTags("Search").AddEndpointFilter<ChatProblemsFilter>();
         Chats.SearchMessages.Map(search);

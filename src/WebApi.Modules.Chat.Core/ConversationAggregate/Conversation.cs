@@ -1,7 +1,7 @@
 namespace soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 
-/// <summary>Direct: two people. Group: private, by invitation of its owner. Channel: open, any member of the tenant may join.</summary>
-public enum ConversationKind { Direct = 0, Group = 1, Channel = 2 }
+/// <summary>External: a direct chat with a person of another tenant (each tenant keeps its own copy). Direct: two people. Group: private, by invitation of its owner. Channel: open, any member of the tenant may join.</summary>
+public enum ConversationKind { Direct = 0, Group = 1, Channel = 2, External = 3 }
 
 public enum MemberRole { Member = 0, Owner = 1 }
 
@@ -41,6 +41,11 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     public DateTimeOffset? LastMessageAt { get; private set; }
     public string LastMessagePreview { get; private set; } = "";
 
+    /// <summary>External chats only: the other person's tenant, id and display name (a snapshot, as they gave it at invitation).</summary>
+    public string? PeerTenantId { get; private set; }
+    public string? PeerUserId { get; private set; }
+    public string? PeerName { get; private set; }
+
     public IReadOnlyList<ConversationMember> Members => _members;
 
     public static string DirectKey(string userA, string userB) =>
@@ -74,6 +79,51 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         return chat;
     }
 
+    /// <summary>
+    /// A chat with a person of another tenant, made when an invitation is accepted. Both tenants make their copy with the
+    /// same <paramref name="pairId"/>, so the key matches. Only the local user is a member; the peer is not a member of this tenant.
+    /// </summary>
+    public static Conversation StartExternal(string local, string pairId, string peerTenantId, string peerUserId, string peerName, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(local) || string.IsNullOrWhiteSpace(pairId) || string.IsNullOrWhiteSpace(peerTenantId) || string.IsNullOrWhiteSpace(peerUserId))
+            throw new DomainException("An external chat needs both people and their tenants.");
+        var name = peerName?.Trim() ?? "";
+        var chat = new Conversation
+        {
+            Kind = ConversationKind.External, Key = ExternalKey(pairId), CreatedBy = local, CreatedAt = now,
+            PeerTenantId = peerTenantId, PeerUserId = peerUserId, PeerName = name.Length > TitleMaxLength ? name[..TitleMaxLength] : name,
+        };
+        chat._members.Add(new ConversationMember(local, MemberRole.Member, now));
+        return chat;
+    }
+
+    public static string ExternalKey(string pairId) => $"x:{pairId}";
+
+    /// <summary>
+    /// A message (or a later change to it) from the other tenant's copy, identified by <paramref name="externalId"/>: a new one
+    /// takes the next number; one already here has its text or removal applied, so a repeated delivery changes nothing.
+    /// <paramref name="existing"/> is the stored message with that id, if any. Returns the message to save.
+    /// </summary>
+    public Message ReceiveExternal(Message? existing, string externalId, string text, bool deleted, DateTimeOffset createdAt, DateTimeOffset now)
+    {
+        if (Kind != ConversationKind.External) throw new DomainException("Only an external chat takes messages from another tenant.");
+        if (existing is not null)
+        {
+            existing.ApplyRemote(text, deleted, now);
+            MessageChanged(existing);
+            return existing;
+        }
+        var clean = text?.Trim() ?? "";
+        if (!deleted && (clean.Length == 0 || clean.Length > TextMaxLength)) throw new DomainException($"A message is 1 to {TextMaxLength} characters.");
+        LastSeq++;
+        LastMessageAt = now;
+        LastMessagePreview = deleted ? "" : Preview(clean);
+        var message = new Message(Id, LastSeq, PeerUserId!, deleted ? "" : clean, createdAt, [], []);
+        message.MakeExternal(externalId, delivered: true);
+        if (deleted) message.ApplyRemote("", true, now);
+        return message;
+    }
+
     /// <summary>An open channel of the tenant: the creator owns it; others join on their own.</summary>
     public static Conversation CreateChannel(string creator, string title, DateTimeOffset now)
     {
@@ -95,7 +145,7 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     /// <summary>The owner adds people to a group or a channel. Direct chats keep their two people.</summary>
     public void AddMembers(string by, IEnumerable<string> userIds, DateTimeOffset now)
     {
-        if (Kind == ConversationKind.Direct) throw new DomainException("A direct chat has exactly two people.");
+        if (Kind is ConversationKind.Direct or ConversationKind.External) throw new DomainException("A direct chat has exactly two people.");
         if (MemberOf(by)?.Role != MemberRole.Owner) throw new DomainException("Only the owner can add members.");
         foreach (var id in userIds.Distinct(StringComparer.Ordinal)) AddMemberCore(id, now);
     }
@@ -114,7 +164,7 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     /// </summary>
     public ConversationMember? Leave(string userId)
     {
-        if (Kind == ConversationKind.Direct) throw new DomainException("You cannot leave a direct chat.");
+        if (Kind is ConversationKind.Direct or ConversationKind.External) throw new DomainException("You cannot leave a direct chat.");
         var member = MemberOf(userId);
         if (member is null) return null;
         _members.Remove(member);
@@ -142,11 +192,16 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
         if (clean.Length == 0 && files.Count == 0) throw new DomainException("A message cannot be empty.");
         if (clean.Length > TextMaxLength) throw new DomainException($"A message is at most {TextMaxLength} characters.");
 
+        if (Kind == ConversationKind.External && (files.Count > 0 || clean.Length == 0))
+            throw new DomainException("A chat with another organisation carries text only.");
+
         LastSeq++;
         LastMessageAt = now;
         LastMessagePreview = Preview(clean.Length > 0 ? clean : "\U0001F4CE " + files[0].Name);
         member.ReadUpTo(LastSeq);
-        return new Message(Id, LastSeq, sender, clean, now, ValidMentions(mentions, sender), files);
+        var message = new Message(Id, LastSeq, sender, clean, now, ValidMentions(mentions, sender), files);
+        if (Kind == ConversationKind.External) message.MakeExternal(Guid.NewGuid().ToString("N"), delivered: false);
+        return message;
     }
 
     /// <summary>At most <see cref="MaxAttachments"/> files, each with an id and a name (names cut to 120 characters).</summary>

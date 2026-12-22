@@ -524,6 +524,235 @@
         }
       }
     },
+    "/api/chat/external/policy": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_GetExternalPolicy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SetExternalPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/me": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_GetChatProfile",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProfileDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SetChatProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProfileDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_ListInvitations",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SendInvitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationSent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/accept": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_AcceptInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/decline": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_DeclineInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/block": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_BlockInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/chat/search": {
       "get": {
         "tags": [
@@ -593,6 +822,25 @@
           }
         }
       },
+      "ChatProfileDto": {
+        "required": [
+          "handle",
+          "discoverable",
+          "externalEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "discoverable": {
+            "type": "boolean"
+          },
+          "externalEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "ConversationDto": {
         "required": [
           "id",
@@ -647,6 +895,96 @@
           "unread": {
             "type": "integer",
             "format": "int64"
+          },
+          "peerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExternalPolicyDto": {
+        "required": [
+          "enabled",
+          "mode",
+          "tenants"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "InvitationBody": {
+        "required": [
+          "handle"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "InvitationDto": {
+        "required": [
+          "id",
+          "direction",
+          "otherName",
+          "note",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "otherName": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InvitationSent": {
+        "required": [
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
           }
         }
       },
@@ -920,6 +1258,48 @@
           }
         }
       },
+      "PolicyBody": {
+        "required": [
+          "enabled",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tenants": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ProfileBody": {
+        "required": [
+          "handle",
+          "discoverable"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discoverable": {
+            "type": "boolean"
+          }
+        }
+      },
       "ReadUpTo": {
         "required": [
           "seq"
@@ -983,6 +1363,9 @@
     },
     {
       "name": "People"
+    },
+    {
+      "name": "External"
     },
     {
       "name": "Search"

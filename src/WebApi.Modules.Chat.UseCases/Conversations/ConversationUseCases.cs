@@ -1,3 +1,4 @@
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
@@ -102,7 +103,7 @@ public sealed class GetMessagesHandler(IReadRepository<Conversation> chats, IRea
 /// <summary>Write a message as the caller (a member). 409 if two messages raced for the same number: send again.</summary>
 public sealed record SendMessageCommand(int ConversationId, string Text, IReadOnlyList<string>? MentionIds = null, IReadOnlyList<MessageAttachment>? Attachments = null) : ICommand<Result<MessageDto>>;
 
-public sealed class SendMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, ChatLive live, TimeProvider clock)
+public sealed class SendMessageHandler(IRepository<Conversation> chats, IRepository<Message> messages, IAccessScopes access, ChatLive live, TimeProvider clock, ExternalSync? external = null)
     : ICommandHandler<SendMessageCommand, Result<MessageDto>>
 {
     public async ValueTask<Result<MessageDto>> Handle(SendMessageCommand command, CancellationToken ct)
@@ -111,9 +112,11 @@ public sealed class SendMessageHandler(IRepository<Conversation> chats, IReposit
         var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
         if (chat is null || !chat.HasMember(me)) return Result<MessageDto>.NotFound("Conversation not found.");
 
+        if (chat.Kind == ConversationKind.External && external is not null) await external.EnsureAllowedAsync(chat, ct);
         var message = chat.Post(me, command.Text, clock.GetUtcNow(), command.MentionIds, command.Attachments);
         await messages.AddAsync(message, ct); // saves the message and the conversation's new number together
         await live.MessageAsync(chat, message, ct);
+        if (external is not null) await external.PushAsync(chat, message, ct); // a failure leaves it pending for the outbox
         return MessageDto.From(message);
     }
 }

@@ -42,6 +42,42 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
     public IReadOnlyList<MessageAttachment> Attachments =>
         AttachmentsJson.Length == 0 ? [] : System.Text.Json.JsonSerializer.Deserialize<List<MessageAttachment>>(AttachmentsJson) ?? [];
 
+    /// <summary>
+    /// External chats: the id both tenants' copies know this message by ("" elsewhere), and whether a change still has to be
+    /// sent to the other tenant (<see cref="PeerPending"/>: a new message, an edit or a removal). Messages received from the
+    /// other tenant are never pending.
+    /// </summary>
+    public string ExternalId { get; private set; } = "";
+    public bool PeerPending { get; private set; }
+
+    internal void MakeExternal(string externalId, bool delivered)
+    {
+        ExternalId = externalId;
+        PeerPending = !delivered;
+    }
+
+    /// <summary>The other tenant has it now.</summary>
+    public void MarkDelivered() => PeerPending = false;
+
+    /// <summary>The sender's copy changed (text or removal): applied here, no window, no sender check (the receiver verified the sender).</summary>
+    internal void ApplyRemote(string text, bool deleted, DateTimeOffset now)
+    {
+        if (IsDeleted) return;
+        if (deleted)
+        {
+            Text = "";
+            SearchText = "";
+            DeletedAt = now;
+            return;
+        }
+        var clean = text?.Trim() ?? "";
+        if (clean.Length == 0 || clean.Length > Conversation.TextMaxLength) throw new DomainException($"A message is 1 to {Conversation.TextMaxLength} characters.");
+        if (clean == Text) return;
+        Text = clean;
+        SearchText = ArabicText.Normalize(clean);
+        EditedAt = now;
+    }
+
     public bool IsDeleted => DeletedAt is not null;
 
     public IReadOnlyList<string> Mentions => MentionsCsv.Length == 0 ? [] : MentionsCsv.Split(',');
@@ -59,6 +95,7 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         MentionsCsv = string.Join(',', mentions);
         SearchText = ArabicText.Normalize(clean);
         EditedAt = now;
+        if (ExternalId.Length > 0) PeerPending = true;
     }
 
     /// <summary>The sender, or the conversation's owner (<paramref name="byOwner"/>), removes the text.</summary>
@@ -71,6 +108,7 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
         MentionsCsv = "";
         AttachmentsJson = "";
         DeletedAt = now;
+        if (ExternalId.Length > 0 && SenderId == by) PeerPending = true;
     }
 
     /// <summary>Retention: removes an old message the same way a delete does, by nobody in particular.</summary>
