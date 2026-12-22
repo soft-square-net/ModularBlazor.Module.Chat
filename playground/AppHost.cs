@@ -76,6 +76,7 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     .WithEnvironment("Access__DevGrants__1__Tenant", "acme")
     .WithEnvironment("Access__DevGrants__1__Email", "editor@modular.local")
     .WithEnvironment("Access__DevGrants__1__Permissions__0", "chat.read")
+    .WithEnvironment("Access__DevGrants__1__Permissions__1", "chat.send")
     .WaitFor(identity)
     .WithHttpHealthCheck("/health");
 if (mode == "dev")
