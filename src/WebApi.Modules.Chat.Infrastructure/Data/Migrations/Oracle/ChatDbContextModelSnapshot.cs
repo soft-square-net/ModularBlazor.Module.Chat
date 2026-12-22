@@ -133,6 +133,22 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<DateTimeOffset?>("EditedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("MentionsCsv")
+                        .IsRequired()
+                        .HasMaxLength(1500)
+                        .HasColumnType("NVARCHAR2(1500)");
+
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("NVARCHAR2(2000)");
+
                     b.Property<string>("SenderId")
                         .IsRequired()
                         .HasMaxLength(128)

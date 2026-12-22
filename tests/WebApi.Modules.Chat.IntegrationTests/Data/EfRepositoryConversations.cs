@@ -106,4 +106,66 @@ public sealed class EfRepositoryConversations : IDisposable
         await Should.ThrowAsync<DbUpdateConcurrencyException>(async () =>
             await new EfRepository<Message>(two).AddAsync(chatTwo.Post("b", "second", Now), Ct));
     }
+
+    [Fact]
+    public async Task SearchFindsArabicInMyConversationsOnly()
+    {
+        var mine = await StartAsync("a", "b");
+        var other = await StartAsync("x", "y");
+        await PostAsync(mine, "a", "اجتماع المدرسة غدا");
+        await PostAsync(mine, "b", "unrelated");
+        await PostAsync(other, "x", "اجتماع المدرسة سري");
+
+        await using var context = _database.For("acme");
+        var messages = new EfRepository<Message>(context);
+        var hits = await messages.ListAsync(new SearchMessagesSpec(new[] { mine }, ArabicText.Normalize("المدرَسه"), 10), Ct);
+
+        hits.Select(m => m.ConversationId).ShouldBe([mine]);
+    }
+
+    [Fact]
+    public async Task ListsOnlyOpenChannelsAndAJoinedChannelShowsUpInMyChats()
+    {
+        await using (var context = _database.For("acme"))
+        {
+            var repo = new EfRepository<Conversation>(context);
+            await repo.AddAsync(Conversation.CreateChannel("a", "News desk", Now), Ct);
+            await repo.AddAsync(Conversation.CreateGroup("a", "Private", ["b"], Now), Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var channels = await new EfRepository<Conversation>(context).ListAsync(new ChannelsSpec("news"), Ct);
+            channels.Select(c => c.Title).ShouldBe(["News desk"]);
+
+            var channel = (await new EfRepository<Conversation>(context).FirstOrDefaultAsync(new ConversationByIdSpec(channels[0].Id), Ct))!;
+            channel.Join("c", Now);
+            await new EfRepository<Conversation>(context).UpdateAsync(channel, Ct);
+        }
+        await using var check = _database.For("acme");
+        (await new EfRepository<Conversation>(check).ListAsync(new ConversationsOfSpec("c"), Ct)).Select(c => c.Title).ShouldBe(["News desk"]);
+    }
+
+    [Fact]
+    public async Task EditAndDeleteArePersisted()
+    {
+        var id = await StartAsync("a", "b");
+        await PostAsync(id, "a", "typo");
+
+        await using (var context = _database.For("acme"))
+        {
+            var message = (await new EfRepository<Message>(context).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!;
+            message.Edit("a", "fixed", [], Now, TimeSpan.FromMinutes(15));
+            await new EfRepository<Message>(context).UpdateAsync(message, Ct);
+        }
+        await using (var context = _database.For("acme"))
+        {
+            var message = (await new EfRepository<Message>(context).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!;
+            message.Text.ShouldBe("fixed");
+            message.EditedAt.ShouldNotBeNull();
+            message.Delete("a", false, Now);
+            await new EfRepository<Message>(context).UpdateAsync(message, Ct);
+        }
+        await using var check = _database.For("acme");
+        (await new EfRepository<Message>(check).FirstOrDefaultAsync(new MessageBySeqSpec(id, 1), Ct))!.IsDeleted.ShouldBeTrue();
+    }
 }

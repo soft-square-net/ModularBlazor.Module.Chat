@@ -34,10 +34,15 @@ public sealed class ChatLive(IServiceProvider services)
     public const string MessageType = "chat.message";
     public const string ReadType = "chat.read";
     public const string ConversationType = "chat.conversation";
+    public const string ChangedType = "chat.message.changed";
 
     public Task MessageAsync(Conversation chat, Message message, CancellationToken ct) =>
         SendAsync(chat.Members.Select(m => m.UserId), MessageType,
-            new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, message.Seq, ct);
+            new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId, mentions = message.Mentions }, message.Seq, ct);
+
+    public Task ChangedAsync(Conversation chat, Message message, CancellationToken ct) =>
+        SendAsync(chat.Members.Select(m => m.UserId), ChangedType,
+            new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, null, ct);
 
     public Task ReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
         SendAsync([userId], ReadType, new { conversationId = chat.Id, seq }, null, ct);

@@ -44,6 +44,10 @@ public sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         message.Property(m => m.SenderId).HasMaxLength(DataSchemaConstants.UserIdLength).IsRequired();
         // Bounded, so every engine stores it as an ordinary string column (Oracle: NVARCHAR2(2000)).
         message.Property(m => m.Text).HasMaxLength(Conversation.TextMaxLength).IsRequired();
+        message.Property(m => m.MentionsCsv).HasMaxLength(1500).IsRequired();
+        message.Property(m => m.SearchText).HasMaxLength(Conversation.TextMaxLength).IsRequired();
+        message.Ignore(m => m.Mentions);
+        message.Ignore(m => m.IsDeleted);
         message.HasOne<Conversation>().WithMany().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
         message.HasIndex(m => new { m.ConversationId, m.Seq }).IsUnique();
     }

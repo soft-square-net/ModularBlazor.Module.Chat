@@ -17,11 +17,21 @@ public sealed class ChatRoutes : ICarterModule
         Chats.List.Map(chats);
         Chats.StartDirect.Map(chats);
         Chats.CreateGroup.Map(chats);
+        Chats.ListChannels.Map(chats);
+        Chats.CreateChannel.Map(chats);
+        Chats.JoinChannel.Map(chats);
+        Chats.Leave.Map(chats);
+        Chats.AddMembers.Map(chats);
         Chats.GetMessages.Map(chats);
         Chats.SendMessage.Map(chats);
+        Chats.EditMessage.Map(chats);
+        Chats.DeleteMessage.Map(chats);
         Chats.MarkRead.Map(chats);
 
         var people = app.MapGroup("/people").WithTags("People").AddEndpointFilter<ChatProblemsFilter>();
         Chats.FindPeople.Map(people);
+
+        var search = app.MapGroup("/search").WithTags("Search").AddEndpointFilter<ChatProblemsFilter>();
+        Chats.SearchMessages.Map(search);
     }
 }

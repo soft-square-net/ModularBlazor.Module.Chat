@@ -41,3 +41,32 @@ public sealed class MessagesSpec : Specification<Message>
         Query.Take(take + 1).AsNoTracking();
     }
 }
+
+/// <summary>The tenant's open channels, optionally those whose title contains the text, untracked.</summary>
+public sealed class ChannelsSpec : Specification<Conversation>
+{
+    public ChannelsSpec(string? text)
+    {
+        Query.Where(c => c.Kind == ConversationKind.Channel).Include(c => c.Members);
+        var term = text?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrEmpty(term)) Query.Where(c => c.Title!.ToLower().Contains(term));
+        Query.OrderBy(c => c.Title).Take(100).AsNoTracking();
+    }
+}
+
+/// <summary>One message by its number, tracked (to edit or delete it).</summary>
+public sealed class MessageBySeqSpec : SingleResultSpecification<Message>
+{
+    public MessageBySeqSpec(int conversationId, long seq) => Query.Where(m => m.ConversationId == conversationId && m.Seq == seq);
+}
+
+/// <summary>
+/// The newest messages, in the given conversations only, whose folded text (<see cref="ArabicText.Normalize"/>)
+/// contains the folded term. Deleted messages have no search text, so they are never found.
+/// </summary>
+public sealed class SearchMessagesSpec : Specification<Message>
+{
+    public SearchMessagesSpec(IReadOnlyCollection<int> conversationIds, string foldedTerm, int take) =>
+        Query.Where(m => conversationIds.Contains(m.ConversationId) && m.SearchText.Contains(foldedTerm))
+            .OrderByDescending(m => m.Id).Take(take).AsNoTracking();
+}
