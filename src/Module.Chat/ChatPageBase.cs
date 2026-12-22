@@ -64,19 +64,21 @@ public abstract class ChatPageBase : ComponentBase
         return true;
     }
 
-    protected static string Describe(Exception ex) => ex switch
+    /// <summary>The page's message for an error: the server's own sentence translated through the module's texts (the key is the English text), without a status code in front.</summary>
+    protected string Describe(Exception ex) => ex switch
     {
         ChatApiException { StatusCode: 400 } api when Mentions(api, "tenant") =>
-            "400: no tenant. Chat belongs to a tenant: sign in to one (your organisation) to use it.",
-        ChatApiException { StatusCode: 401 } => "401: the gateway did not accept the access token. Sign in again.",
-        ChatApiException { StatusCode: 403 } api =>
-            $"403: {ProblemDetail(api) ?? "your account lacks the permission for this (chat.* in this tenant)."}",
-        ChatApiException { StatusCode: 404 } api => $"404: {ProblemDetail(api) ?? "not found."}",
-        ChatApiException { StatusCode: 409 } api => $"409: {ProblemDetail(api) ?? "two messages raced. Try again."}",
-        ChatApiException api => $"{api.StatusCode}: {ProblemDetail(api) ?? FirstLine(api.Response) ?? FirstLine(api.Message)}",
-        HttpRequestException http => $"The gateway is not reachable ({http.Message}).",
+            L["Chat belongs to a tenant: sign in to one (your organisation) to use it."].Value,
+        ChatApiException { StatusCode: 401 } => L["Your session is no longer valid. Sign in again."].Value,
+        ChatApiException { StatusCode: 403 } api => Translate(ProblemDetail(api)) ?? L["Your account lacks the permission for this."].Value,
+        ChatApiException { StatusCode: 404 } api => Translate(ProblemDetail(api)) ?? L["Not found."].Value,
+        ChatApiException { StatusCode: 409 } api => Translate(ProblemDetail(api)) ?? L["Two changes raced. Try again."].Value,
+        ChatApiException api => Translate(ProblemDetail(api)) ?? $"{api.StatusCode}: {FirstLine(api.Response) ?? FirstLine(api.Message)}",
+        HttpRequestException http => $"{L["The gateway is not reachable"].Value} ({http.Message})",
         _ => ex.Message,
     };
+
+    private string? Translate(string? detail) => detail is null ? null : L[detail].Value;
 
     /// <summary>The "detail" (else "title") of a problem-details response body, if it is one.</summary>
     private static string? ProblemDetail(ChatApiException api)

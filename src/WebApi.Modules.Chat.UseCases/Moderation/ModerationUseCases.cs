@@ -148,7 +148,7 @@ public sealed class ListHoldsHandler(IReadRepository<LegalHold> holds, IReadRepo
         foreach (var h in list)
         {
             var label = h.Scope == "user" ? who.GetValueOrDefault(h.Target, h.Target)
-                : int.TryParse(h.Target, out var id) && await chats.FirstOrDefaultAsync(new ConversationByIdSpec(id), ct) is { } chat ? (chat.Title ?? $"#{chat.Id}") : h.Target;
+                : int.TryParse(h.Target, out var id) && await chats.FirstOrDefaultAsync(new ConversationByIdSpec(id), ct) is { } chat ? (chat.Title ?? chat.PeerName ?? string.Join(", ", (await names.ResolveAsync(chat.Members.Select(m => m.UserId), ct)).Values)) : h.Target;
             result.Add(new HoldDto(h.Id, h.Scope, h.Target, label, h.Reason, h.CreatedBy, h.CreatedAt, h.IsActive, h.ReleasedAt));
         }
         return Result<IReadOnlyList<HoldDto>>.Success(result);

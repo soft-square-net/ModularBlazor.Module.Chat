@@ -196,3 +196,7 @@ Audio and video calls between **two members of one tenant**, started from a dire
 - New policy flag **`AllowCalls`** (administrators, `PUT /external/policy`, default **off**), needed on both sides and in addition to "allow chats".
 - **Relay only.** `GET /calls/ice?external=true` returns the TURN relay alone (no STUN) and `relayOnly: true`; the browser then uses `iceTransportPolicy: "relay"`, so neither person learns the other's network address. Without a configured TURN server (`Chat:TurnUrls` and `Chat:TurnSecret`) calls with other organisations are refused on both ends.
 - Not built: group calls (needs an SFU), call history, calls in an external chat while it is frozen by a policy change (the policy check applies to every signal, so an active call ends at its next signal).
+
+**Error messages.** The page shows the server's own sentence, translated through `i18n/ar.json` (the key is the English text), with no status code in front. A new server message needs an entry there to read well in Arabic.
+
+**Installed modules keep their stored settings.** The client-modules catalog stores a module's settings (styles, scripts, routes) when it is first installed; a later attribute change (for example a new `Scripts` entry) does not reach an existing install until the module is uploaded again or the entry is cleared (in the playground: delete `playground/.data/client-modules`). Calls and the data download need `call.js`.
