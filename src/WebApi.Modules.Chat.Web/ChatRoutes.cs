@@ -69,6 +69,10 @@ public sealed class ChatRoutes : ICarterModule
         var calls = app.MapGroup("/calls").WithTags("Calls").AddEndpointFilter<ChatProblemsFilter>();
         Calls.GetIce.Map(calls);
         Calls.Signal.Map(calls);
+        Calls.GetCallConfig.Map(calls);
+        Calls.JoinRoom.Map(calls);
+        Calls.ListCalls.Map(calls);
+        Calls.CallWebhook.Map(calls);
 
         var system = app.MapGroup("/system").WithTags("System").AddEndpointFilter<ChatProblemsFilter>();
         Activities.PostSystemMessage.Map(system);

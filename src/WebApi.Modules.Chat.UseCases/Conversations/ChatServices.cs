@@ -51,6 +51,12 @@ public sealed class ChatLive(IServiceProvider services)
     public Task CallAsync(Conversation chat, string from, object signal) =>
         SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), CallType, signal, null, CancellationToken.None);
 
+    public const string GroupCallType = "chat.group-call";
+
+    /// <summary>Tells the other members of a group or channel that <paramref name="from"/> started a call (T7). The call itself runs on the media server.</summary>
+    public Task GroupCallAsync(Conversation chat, string from, object notice) =>
+        SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), GroupCallType, notice, null, CancellationToken.None);
+
     public const string TypingType = "chat.typing";
     public const string PeerReadType = "chat.peer-read";
 

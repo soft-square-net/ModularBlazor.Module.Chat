@@ -1227,6 +1227,91 @@
         }
       }
     },
+    "/api/chat/calls/config": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_GetCallConfig",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallConfigDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/room": {
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_JoinRoom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRoomRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/history/{conversationId}": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_ListCalls",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/system/messages": {
       "post": {
         "tags": [
@@ -1355,6 +1440,65 @@
             "format": "int32"
           },
           "invitations": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CallConfigDto": {
+        "required": [
+          "calls",
+          "groupCalls"
+        ],
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "boolean"
+          },
+          "groupCalls": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CallDto": {
+        "required": [
+          "id",
+          "startedBy",
+          "startedByName",
+          "startedAt",
+          "endedAt",
+          "peak"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "peak": {
             "type": "integer",
             "format": "int32"
           }
@@ -1833,6 +1977,29 @@
           }
         }
       },
+      "JoinRoomRequest": {
+        "required": [
+          "conversationId",
+          "media",
+          "ring"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "media": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ring": {
+            "type": "boolean"
+          }
+        }
+      },
       "MemberDto": {
         "required": [
           "userId",
@@ -2294,6 +2461,30 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RoomDto": {
+        "required": [
+          "url",
+          "token",
+          "room",
+          "expiresInSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

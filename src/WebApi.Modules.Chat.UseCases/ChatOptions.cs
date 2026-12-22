@@ -44,4 +44,21 @@ public sealed class ChatOptions
 
     /// <summary>Seconds a call rings before the caller gives up (the page enforces it; the server only relays).</summary>
     public int RingSeconds { get; set; } = 45;
+
+    /// <summary>The media server (SFU, LiveKit) for group calls (T7), as the browser reaches it: <c>wss://sfu.example.org</c>. Empty: group calls are off.</summary>
+    public string? SfuUrl { get; set; }
+
+    /// <summary>The API key of the media server. Not secret by itself: it names the key the token is signed with.</summary>
+    public string? SfuApiKey { get; set; }
+
+    /// <summary>The API secret of the media server: signs the join tokens and checks its webhooks. Never sent to browsers.</summary>
+    public string? SfuApiSecret { get; set; }
+
+    /// <summary>Minutes a join token lives (it only has to survive the connect; the browser asks again to reconnect later).</summary>
+    public int SfuTokenMinutes { get; set; } = 10;
+
+    /// <summary>The most members a group or channel can have and still ring everybody when a call starts.</summary>
+    public int GroupCallRingLimit { get; set; } = 200;
+
+    public bool GroupCallsOn => CallsEnabled && !string.IsNullOrWhiteSpace(SfuUrl) && !string.IsNullOrWhiteSpace(SfuApiKey) && !string.IsNullOrWhiteSpace(SfuApiSecret);
 }

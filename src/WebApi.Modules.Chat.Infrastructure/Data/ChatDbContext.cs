@@ -25,6 +25,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     public DbSet<Core.ModerationAggregate.LegalHold> Holds => Set<Core.ModerationAggregate.LegalHold>();
     public DbSet<Core.ModerationAggregate.AuditEntry> Audit => Set<Core.ModerationAggregate.AuditEntry>();
     public DbSet<Core.ModerationAggregate.EraseRequest> EraseRequests => Set<Core.ModerationAggregate.EraseRequest>();
+    public DbSet<Core.CallAggregate.CallRecord> CallRecords => Set<Core.CallAggregate.CallRecord>();
     public DbSet<ChatProfile> Profiles => Set<ChatProfile>();
     public DbSet<ExternalPolicy> ExternalPolicies => Set<ExternalPolicy>();
     public DbSet<ExternalInvitation> ExternalInvitations => Set<ExternalInvitation>();
