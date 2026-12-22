@@ -133,5 +133,6 @@
   "Some of your messages are under a legal hold; they will be erased when it ends.": "بعض رسائلك خاضعة لحجز قانوني؛ ستُمحى عند انتهائه.",
   "Your messages were erased.": "مُحيت رسائلك.",
   "Say why you need to read the conversation.": "اذكر سبب حاجتك إلى قراءة المحادثة.",
-  "A hold needs a reason.": "الحجز يحتاج إلى سبب."
+  "A hold needs a reason.": "الحجز يحتاج إلى سبب.",
+  "Allow audio and video calls with other organisations (through a relay server)": "السماح بالمكالمات الصوتية والمرئية مع المؤسسات الأخرى (عبر خادم وسيط)"
 }

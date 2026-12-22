@@ -382,6 +382,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.MyS
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
+                    b.Property<bool>("AllowCalls")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("tinyint(1)");
 

@@ -402,6 +402,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Sql
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowCalls")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("bit");
 

@@ -16,11 +16,11 @@ public sealed class GetExternalPolicyHandler(IRepository<ExternalPolicy> policie
 {
     public async ValueTask<Result<ExternalPolicyDto>> Handle(GetExternalPolicyQuery query, CancellationToken ct) =>
         await policies.FirstOrDefaultAsync(new PolicySpec(), ct) is { } p
-            ? new ExternalPolicyDto(p.Enabled, p.Mode.ToString().ToLowerInvariant(), p.Tenants)
+            ? new ExternalPolicyDto(p.Enabled, p.Mode.ToString().ToLowerInvariant(), p.Tenants, p.AllowCalls)
             : new ExternalPolicyDto(false, "open", []);
 }
 
-public sealed record SetExternalPolicyCommand(bool Enabled, string Mode, IReadOnlyList<string>? Tenants) : ICommand<Result<ExternalPolicyDto>>;
+public sealed record SetExternalPolicyCommand(bool Enabled, string Mode, IReadOnlyList<string>? Tenants, bool AllowCalls = false) : ICommand<Result<ExternalPolicyDto>>;
 
 public sealed class SetExternalPolicyHandler(IRepository<ExternalPolicy> policies) : ICommandHandler<SetExternalPolicyCommand, Result<ExternalPolicyDto>>
 {
@@ -30,9 +30,9 @@ public sealed class SetExternalPolicyHandler(IRepository<ExternalPolicy> policie
         var policy = await policies.FirstOrDefaultAsync(new PolicySpec(), ct);
         var isNew = policy is null;
         policy ??= new ExternalPolicy();
-        policy.Set(command.Enabled, mode, command.Tenants);
+        policy.Set(command.Enabled, mode, command.Tenants, command.AllowCalls);
         if (isNew) await policies.AddAsync(policy, ct); else await policies.UpdateAsync(policy, ct);
-        return new ExternalPolicyDto(policy.Enabled, policy.Mode.ToString().ToLowerInvariant(), policy.Tenants);
+        return new ExternalPolicyDto(policy.Enabled, policy.Mode.ToString().ToLowerInvariant(), policy.Tenants, policy.AllowCalls);
     }
 }
 

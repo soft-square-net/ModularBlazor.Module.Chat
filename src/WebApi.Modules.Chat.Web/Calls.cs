@@ -8,8 +8,8 @@ public sealed class GetIce : IEndpoint
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder calls) =>
         calls.MapGet("/ice", HandleAsync).RequirePermission(ChatPermissions.Call).WithName("Chat_GetIce");
 
-    private static async Task<Results<Ok<IceDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
-        (await sender.Send(new GetIceQuery(), ct)).ToOkResult();
+    private static async Task<Results<Ok<IceDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, bool external = false) =>
+        (await sender.Send(new GetIceQuery(external), ct)).ToOkResult();
 }
 
 public sealed record CallSignalRequest(int ConversationId, string CallId, string Type, string? Media, string? Payload);

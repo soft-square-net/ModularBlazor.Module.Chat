@@ -1,13 +1,17 @@
 using System.Security.Cryptography;
 using System.Text;
 using Ardalis.Specification;
+using Mediator;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Live;
+using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
 using soft.square.net.WebApi.Modules.Chat.UseCases;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.UnitTests.UseCases.Conversations;
 
@@ -17,14 +21,22 @@ public class CallHandlers
     private readonly IReadRepository<Conversation> _chats = Substitute.For<IReadRepository<Conversation>>();
     private readonly IAccessScopes _access = Substitute.For<IAccessScopes>();
     private readonly ILiveNotifier _notifier = Substitute.For<ILiveNotifier>();
+    private readonly IReadRepository<ExternalPolicy> _policies = Substitute.For<IReadRepository<ExternalPolicy>>();
+    private readonly IReadRepository<ExternalBlock> _blocks = Substitute.For<IReadRepository<ExternalBlock>>();
+    private readonly IExternalPeers _peers = Substitute.For<IExternalPeers>();
+    private readonly ITenantContext _tenant = Substitute.For<ITenantContext>();
     private readonly TestClock _clock = new();
     private readonly ChatOptions _options = new();
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public CallHandlers() => _access.UserId.Returns("a");
+    public CallHandlers()
+    {
+        _access.UserId.Returns("a");
+        _tenant.TenantId.Returns("acme");
+    }
 
     private CallSignalHandler Signals() =>
-        new(_chats, _access, new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()), Options.Create(_options));
+        new(_chats, _access, new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()), Options.Create(_options), _tenant, _peers, _policies);
 
     private Conversation Direct() { var c = Conversation.StartDirect("a", "b", _clock.Now); _chats.FirstOrDefaultAsync(Arg.Any<ISpecification<Conversation>>(), Arg.Any<CancellationToken>()).Returns(c); return c; }
 
@@ -104,5 +116,99 @@ public class CallHandlers
         _chats.FirstOrDefaultAsync(Arg.Any<ISpecification<Conversation>>(), Arg.Any<CancellationToken>()).Returns(other);
         (await Signals().Handle(new CallSignalCommand(other.Id, "abcdefgh12", "ring", "audio", null), Ct)).Status.ShouldBe(ResultStatus.NotFound);
         _notifier.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    // ---- T5b: calls with a person of another organisation
+
+    private Conversation External()
+    {
+        var chat = Conversation.StartExternal("a", "pair", "globex", "z", "Zed", _clock.Now);
+        _chats.FirstOrDefaultAsync(Arg.Any<ISpecification<Conversation>>(), Arg.Any<CancellationToken>()).Returns(chat);
+        return chat;
+    }
+
+    private void Policy(bool enabled, bool calls)
+    {
+        var policy = new ExternalPolicy();
+        policy.Set(enabled, ExternalMode.Open, [], calls);
+        _policies.FirstOrDefaultAsync(Arg.Any<ISpecification<ExternalPolicy>>(), Arg.Any<CancellationToken>()).Returns(policy);
+    }
+
+    private void Relay() { _options.TurnUrls = ["turn:t.example:3478"]; _options.TurnSecret = "s3cret"; }
+
+    [Fact]
+    public async Task ACallToAnotherOrganisationGoesThroughTheDoorToTheirChat()
+    {
+        var chat = External(); Policy(true, true); Relay();
+        ICommand<Result<bool>>? sent = null;
+        _peers.SendAsync(Arg.Any<string>(), Arg.Do<ICommand<Result<bool>>>(c => sent = c), Arg.Any<CancellationToken>()).Returns(Result<bool>.Success(true));
+
+        var result = await Signals().Handle(new CallSignalCommand(chat.Id, "call-0001", "ring", "video", null), Ct);
+
+        result.IsSuccess.ShouldBeTrue();
+        var command = sent.ShouldBeOfType<ReceiveExternalCallSignalCommand>();
+        (command.PairId, command.FromTenant, command.FromUser, command.Type, command.Media).ShouldBe(("pair", "acme", "a", "ring", "video"));
+    }
+
+    [Fact]
+    public async Task ACallToAnotherOrganisationNeedsBothPoliciesAndARelay()
+    {
+        var chat = External(); Relay();
+        Policy(true, false);
+        (await Signals().Handle(new CallSignalCommand(chat.Id, "call-0001", "ring", "audio", null), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+
+        Policy(true, true);
+        _options.TurnSecret = "";
+        (await Signals().Handle(new CallSignalCommand(chat.Id, "call-0001", "ring", "audio", null), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+        await _peers.DidNotReceiveWithAnyArgs().SendAsync<bool>(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task TheOtherOrganisationRefusingTheCallIsReportedAsForbidden()
+    {
+        var chat = External(); Policy(true, true); Relay();
+        _peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<bool>>>(), Arg.Any<CancellationToken>()).Returns(Result<bool>.Forbidden());
+        (await Signals().Handle(new CallSignalCommand(chat.Id, "call-0001", "ring", "audio", null), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+    }
+
+    private ReceiveExternalCallSignalHandler Receiver() =>
+        new(_chats, _policies, _blocks, new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()), Options.Create(_options));
+
+    private static ReceiveExternalCallSignalCommand Ring(string fromUser = "z", string fromTenant = "globex") =>
+        new("pair", fromTenant, fromUser, "call-0001", "ring", "audio", null);
+
+    [Fact]
+    public async Task AnIncomingExternalCallRingsOnlyTheLocalPersonAndIsCheckedLikeAMessage()
+    {
+        var chat = Conversation.StartExternal("a", "pair", "globex", "z", "Zed", _clock.Now);
+        _chats.FirstOrDefaultAsync(Arg.Any<ISpecification<Conversation>>(), Arg.Any<CancellationToken>()).Returns(chat);
+        Policy(true, true); Relay();
+
+        (await Receiver().Handle(Ring(), Ct)).IsSuccess.ShouldBeTrue();
+        _notifier.ReceivedCalls().Count().ShouldBe(1);
+
+        (await Receiver().Handle(Ring(fromUser: "someone-else"), Ct)).Status.ShouldBe(ResultStatus.NotFound); // not the chat's recorded peer
+        (await Receiver().Handle(Ring(fromTenant: "initech"), Ct)).Status.ShouldBe(ResultStatus.NotFound);
+
+        Policy(true, false);
+        (await Receiver().Handle(Ring(), Ct)).Status.ShouldBe(ResultStatus.Forbidden); // our side has calls off
+
+        Policy(true, true);
+        _blocks.FirstOrDefaultAsync(Arg.Any<ISpecification<ExternalBlock>>(), Arg.Any<CancellationToken>()).Returns(new ExternalBlock("a", "globex", "z", _clock.Now));
+        (await Receiver().Handle(Ring(), Ct)).Status.ShouldBe(ResultStatus.Forbidden); // blocked
+    }
+
+    [Fact]
+    public async Task ExternalCallsGetOnlyTheRelayAndMustHaveOne()
+    {
+        _options.StunUrls = ["stun:t.example:3478"];
+        var handler = new GetIceHandler(_access, Options.Create(_options), _clock);
+        (await handler.Handle(new GetIceQuery(External: true), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+
+        Relay();
+        var ice = (await handler.Handle(new GetIceQuery(External: true), Ct)).Value;
+        ice.RelayOnly.ShouldBeTrue();
+        ice.Servers.Count.ShouldBe(1); // no STUN: the relay only
+        ice.Servers[0].Username.ShouldNotBeNull();
     }
 }

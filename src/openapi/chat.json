@@ -1180,6 +1180,16 @@
           "Calls"
         ],
         "operationId": "Chat_GetIce",
+        "parameters": [
+          {
+            "name": "external",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -1635,6 +1645,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "allowCalls": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -1722,6 +1736,10 @@
           "ringSeconds": {
             "type": "integer",
             "format": "int32"
+          },
+          "relayOnly": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -2128,6 +2146,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "allowCalls": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

@@ -1,6 +1,6 @@
 namespace soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
-public sealed record ExternalPolicyDto(bool Enabled, string Mode, IReadOnlyList<string> Tenants);
+public sealed record ExternalPolicyDto(bool Enabled, string Mode, IReadOnlyList<string> Tenants, bool AllowCalls = false);
 
 /// <summary>The caller's own settings; <see cref="ExternalEnabled"/>: their tenant allows chats with other tenants at all.</summary>
 public sealed record ChatProfileDto(string Handle, bool Discoverable, bool ExternalEnabled);

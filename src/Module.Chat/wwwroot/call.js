@@ -15,7 +15,7 @@ window.chatCall = (() => {
   }
 
   /** Asks for the microphone (and camera), makes the connection. Returns "" or an error key the page translates. */
-  async function open(dotnet, iceServers, video) {
+  async function open(dotnet, iceServers, video, relayOnly) {
     close();
     host = dotnet;
     if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) return "unsupported";
@@ -24,7 +24,8 @@ window.chatCall = (() => {
     } catch (e) {
       return e && e.name === "NotFoundError" ? "nodevice" : "denied";
     }
-    pc = new RTCPeerConnection({ iceServers: iceServers || [] });
+    // With another organisation the media only goes through the relay: neither side sees the other's network address.
+    pc = new RTCPeerConnection({ iceServers: iceServers || [], iceTransportPolicy: relayOnly ? "relay" : "all" });
     remoteSet = false;
     stream.getTracks().forEach((t) => pc.addTrack(t, stream));
     pc.onicecandidate = (e) => { if (e.candidate) host.invokeMethodAsync("OnCallIce", JSON.stringify(e.candidate)); };

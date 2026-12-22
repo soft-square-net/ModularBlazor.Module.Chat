@@ -225,7 +225,7 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>OK</returns>
         /// <exception cref="ChatApiException">A server side error occurred.</exception>
-        System.Threading.Tasks.Task<IceDto> GetIceAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+        System.Threading.Tasks.Task<IceDto> GetIceAsync(bool? external = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
 
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>No Content</returns>
@@ -3175,7 +3175,7 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
         /// <param name="cancellationToken">A cancellation token that can be used by other objects or threads to receive notice of cancellation.</param>
         /// <returns>OK</returns>
         /// <exception cref="ChatApiException">A server side error occurred.</exception>
-        public virtual async System.Threading.Tasks.Task<IceDto> GetIceAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
+        public virtual async System.Threading.Tasks.Task<IceDto> GetIceAsync(bool? external = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken))
         {
             var client_ = _httpClient;
             var disposeClient_ = false;
@@ -3190,6 +3190,12 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
                 
                     // Operation Path: "api/chat/calls/ice"
                     urlBuilder_.Append("api/chat/calls/ice");
+                    urlBuilder_.Append('?');
+                    if (external != null)
+                    {
+                        urlBuilder_.Append(System.Uri.EscapeDataString("external")).Append('=').Append(System.Uri.EscapeDataString(ConvertToString(external, System.Globalization.CultureInfo.InvariantCulture))).Append('&');
+                    }
+                    urlBuilder_.Length--;
 
                     PrepareRequest(client_, request_, urlBuilder_);
 
@@ -3952,6 +3958,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
         [System.ComponentModel.DataAnnotations.Required]
         public System.Collections.Generic.IReadOnlyList<string> Tenants { get; set; } = new System.Collections.Generic.List<string>();
 
+        [System.Text.Json.Serialization.JsonPropertyName("allowCalls")]
+        public bool? AllowCalls { get; set; } = false;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -4048,6 +4057,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("ringSeconds")]
         public int RingSeconds { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("relayOnly")]
+        public bool? RelayOnly { get; set; } = false;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
@@ -4514,6 +4526,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("tenants")]
         public System.Collections.Generic.IReadOnlyList<string>? Tenants { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("allowCalls")]
+        public bool? AllowCalls { get; set; } = false;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 

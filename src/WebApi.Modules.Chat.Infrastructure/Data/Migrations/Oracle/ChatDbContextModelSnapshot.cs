@@ -401,6 +401,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AllowCalls")
+                        .HasColumnType("BOOLEAN");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("BOOLEAN");
 

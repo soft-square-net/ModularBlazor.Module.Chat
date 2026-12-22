@@ -216,6 +216,7 @@
           <form class="ch-group" @onsubmit="SavePolicyAsync" @onsubmit:preventDefault>
             <label class="mud-input-label">@L["Rule for your organisation"]</label>
             <label class="ch-check"><input type="checkbox" @bind="_policyEnabled" /> @L["Allow chats with other organisations"]</label>
+            <label class="ch-check"><input type="checkbox" @bind="_policyCalls" /> @L["Allow audio and video calls with other organisations (through a relay server)"]</label>
             <select class="mud-input-slot" aria-label="@L["Which organisations"]" @bind="_policyMode">
               <option value="open">@L["Any organisation"]</option>
               <option value="allowlist">@L["Only the organisations listed"]</option>
@@ -305,7 +306,7 @@
       {
         <div class="ch-titlebar">
           <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)@if (IsOnline(_current)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</h2>
-          @if (_current.Kind == "direct")
+          @if (_current.Kind is "direct" or "external")
           {
             <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Audio call"]" title="@L["Audio call"]" @onclick='() => StartCallAsync(Audio)' disabled="@(Busy || _call is not null)">&#128222;</button>
             <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Video call"]" title="@L["Video call"]" @onclick='() => StartCallAsync(Video)' disabled="@(Busy || _call is not null)">&#127909;</button>
@@ -445,7 +446,7 @@
   private ExternalPolicyDto? _policy;
   private List<InvitationDto> _invitations = [];
   private string _handle = "", _inviteHandle = "", _inviteNote = "", _policyMode = "open", _policyTenants = "";
-  private bool _discoverable, _policyEnabled;
+  private bool _discoverable, _policyEnabled, _policyCalls;
   private readonly List<MessageAttachment> _draftFiles = [];
   private List<ChannelDto> _channels = [];
   private string _channelTitle = "", _messageQuery = "";
@@ -549,7 +550,10 @@
   private IDisposable? _self;
   private CancellationTokenSource? _ring;
 
+  private bool IsExternalCall(CallState call) => _chats.FirstOrDefault(c => c.Id == call.ChatId)?.Kind == "external";
+
   private string CallPeerName(CallState call) =>
+    _chats.FirstOrDefault(c => c.Id == call.ChatId) is { Kind: "external" } outside ? TitleOf(outside) :
     _chats.FirstOrDefault(c => c.Id == call.ChatId)?.Members.FirstOrDefault(m => m.UserId == call.Peer)?.DisplayName ?? call.Peer;
 
   private string CallPhaseText(CallState call) => call.Phase switch
@@ -565,8 +569,8 @@
 
   private async Task StartCallAsync(string media)
   {
-    if (_current is not { Kind: "direct" } chat || _call is not null) return;
-    var peer = chat.Members.FirstOrDefault(m => m.UserId != _me)?.UserId;
+    if (_current is not { Kind: "direct" or "external" } chat || _call is not null) return;
+    var peer = chat.Kind == "external" ? "external" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.UserId;
     if (peer is null) return;
     _callNote = null;
     _call = new CallState { Id = Guid.NewGuid().ToString("N"), ChatId = chat.Id, Peer = peer, Media = media, Outgoing = true };
@@ -590,12 +594,12 @@
     _self ??= DotNetObjectReference.Create(this);
     try
     {
-      var ice = await Api.GetIceAsync();
+      var ice = await Api.GetIceAsync(_call is { } c && IsExternalCall(c));
       _ringSeconds = ice.RingSeconds > 0 ? ice.RingSeconds : 45;
       var servers = ice.Servers.Select(s => new { urls = s.Urls, username = s.Username, credential = s.Credential }).ToArray();
       await InvokeAsync(StateHasChanged);
       await Task.Delay(30); // let the <video> elements render before call.js attaches the streams
-      var error = await JS.InvokeAsync<string>("chatCall.open", _self, servers, _call?.Media == Video);
+      var error = await JS.InvokeAsync<string>("chatCall.open", _self, servers, _call?.Media == Video, ice.RelayOnly);
       if (error.Length == 0) return true;
       await EndCallAsync(error switch
       {
@@ -1060,6 +1064,7 @@
       {
         _policy = await Api.GetExternalPolicyAsync(); // administrators only: others get 403 and no rule form
         _policyEnabled = _policy.Enabled;
+        _policyCalls = _policy.AllowCalls == true;
         _policyMode = _policy.Mode;
         _policyTenants = string.Join(", ", _policy.Tenants);
       }
@@ -1078,7 +1083,7 @@
     await RunAsync(async () =>
     {
       var tenants = _policyTenants.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants });
+      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants, AllowCalls = _policyCalls });
       _profile = await Api.GetChatProfileAsync();
       await MudTail.ToastAsync(L["Saved."], "success");
     });
