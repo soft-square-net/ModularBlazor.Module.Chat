@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Chat",
-    "description": "Chat: notes per tenant (the template's example; replace with the module's own features).",
+    "description": "Chat between the users of a tenant, in Arabic and English: direct chats and private groups, unread counts, live delivery. Cross-tenant chat and calls come in later phases.",
     "version": "0.1.0"
   },
   "servers": [
@@ -11,40 +11,22 @@
     }
   ],
   "paths": {
-    "/api/chat/notes": {
+    "/api/chat/conversations": {
       "get": {
         "tags": [
-          "Notes"
+          "Conversations"
         ],
-        "summary": "One page of notes, newest first.",
-        "operationId": "Chat_ListNotes",
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 20
-            }
-          }
-        ],
+        "operationId": "Chat_ListConversations",
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotePage"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationDto"
+                  }
                 }
               }
             }
@@ -53,14 +35,14 @@
       },
       "post": {
         "tags": [
-          "Notes"
+          "Conversations"
         ],
-        "operationId": "Chat_CreateNote",
+        "operationId": "Chat_CreateGroup",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewNote"
+                "$ref": "#/components/schemas/NewGroup"
               }
             }
           },
@@ -72,7 +54,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/ConversationDto"
                 }
               }
             }
@@ -80,48 +62,29 @@
         }
       }
     },
-    "/api/chat/notes/search": {
-      "get": {
+    "/api/chat/conversations/direct": {
+      "post": {
         "tags": [
-          "Notes"
+          "Conversations"
         ],
-        "summary": "Notes whose title or body contains the text (at least 2 characters), ignoring case.",
-        "operationId": "Chat_SearchNotes",
-        "parameters": [
-          {
-            "name": "text",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
+        "operationId": "Chat_StartDirect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDirect"
+              }
             }
           },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "default": 20
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotePage"
+                  "$ref": "#/components/schemas/StartedConversation"
                 }
               }
             }
@@ -129,12 +92,12 @@
         }
       }
     },
-    "/api/chat/notes/{id}": {
+    "/api/chat/conversations/{id}/messages": {
       "get": {
         "tags": [
-          "Notes"
+          "Conversations"
         ],
-        "operationId": "Chat_GetNote",
+        "operationId": "Chat_GetMessages",
         "parameters": [
           {
             "name": "id",
@@ -145,6 +108,31 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "beforeSeq",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
           }
         ],
         "responses": {
@@ -153,18 +141,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "$ref": "#/components/schemas/MessagePage"
                 }
               }
             }
           }
         }
       },
-      "put": {
+      "post": {
         "tags": [
-          "Notes"
+          "Conversations"
         ],
-        "operationId": "Chat_EditNote",
+        "operationId": "Chat_SendMessage",
         "parameters": [
           {
             "name": "id",
@@ -181,7 +169,49 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NoteEdit"
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/conversations/{id}/read": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "operationId": "Chat_MarkRead",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadUpTo"
               }
             }
           },
@@ -193,42 +223,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NoteDto"
+                  "type": "integer",
+                  "format": "int64"
                 }
               }
             }
           }
         }
-      },
-      "delete": {
+      }
+    },
+    "/api/chat/people": {
+      "get": {
         "tags": [
-          "Notes"
+          "People"
         ],
-        "operationId": "Chat_DeleteNote",
+        "operationId": "Chat_FindPeople",
         "parameters": [
           {
-            "name": "id",
-            "in": "path",
-            "required": true,
+            "name": "q",
+            "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": "integer",
-              "format": "int32"
+              "type": "string"
             }
           },
           {
-            "name": "version",
+            "name": "take",
             "in": "query",
-            "required": true,
             "schema": {
               "type": "integer",
-              "format": "int32"
+              "format": "int32",
+              "default": 20
             }
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -236,33 +276,17 @@
   },
   "components": {
     "schemas": {
-      "NewNote": {
-        "required": [
-          "title",
-          "body"
-        ],
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "body": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "NoteDto": {
+      "ConversationDto": {
         "required": [
           "id",
+          "kind",
           "title",
-          "body",
-          "createdBy",
-          "createdAt",
-          "updatedAt",
-          "version"
+          "members",
+          "lastSeq",
+          "lastMessageAt",
+          "lastMessagePreview",
+          "myLastReadSeq",
+          "unread"
         ],
         "type": "object",
         "properties": {
@@ -270,78 +294,196 @@
             "type": "integer",
             "format": "int32"
           },
+          "kind": {
+            "type": "string"
+          },
           "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberDto"
+            }
+          },
+          "lastSeq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lastMessageAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastMessagePreview": {
             "type": "string"
           },
-          "body": {
+          "myLastReadSeq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "MemberDto": {
+        "required": [
+          "userId",
+          "displayName",
+          "role"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
             "type": "string"
           },
-          "createdBy": {
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "MessageDto": {
+        "required": [
+          "id",
+          "conversationId",
+          "seq",
+          "senderId",
+          "text",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "senderId": {
+            "type": "string"
+          },
+          "text": {
             "type": "string"
           },
           "createdAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
           }
         }
       },
-      "NoteEdit": {
-        "required": [
-          "version",
-          "title",
-          "body"
-        ],
-        "type": "object",
-        "properties": {
-          "version": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "title": {
-            "type": "string"
-          },
-          "body": {
-            "type": [
-              "null",
-              "string"
-            ]
-          }
-        }
-      },
-      "NotePage": {
+      "MessagePage": {
         "required": [
           "items",
-          "page",
-          "pageSize",
-          "total"
+          "hasMore"
         ],
         "type": "object",
         "properties": {
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/NoteDto"
+              "$ref": "#/components/schemas/MessageDto"
             }
           },
-          "page": {
-            "type": "integer",
-            "format": "int32"
+          "hasMore": {
+            "type": "boolean"
+          }
+        }
+      },
+      "NewDirect": {
+        "required": [
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          }
+        }
+      },
+      "NewGroup": {
+        "required": [
+          "title",
+          "memberIds"
+        ],
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
           },
-          "pageSize": {
-            "type": "integer",
-            "format": "int32"
+          "memberIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "NewMessage": {
+        "required": [
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "PersonDto": {
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
           },
-          "total": {
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
+      "ReadUpTo": {
+        "required": [
+          "seq"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
             "type": "integer",
-            "format": "int32"
+            "format": "int64"
+          }
+        }
+      },
+      "StartedConversation": {
+        "required": [
+          "conversation",
+          "created"
+        ],
+        "type": "object",
+        "properties": {
+          "conversation": {
+            "$ref": "#/components/schemas/ConversationDto"
+          },
+          "created": {
+            "type": "boolean"
           }
         }
       }
@@ -377,7 +519,10 @@
   ],
   "tags": [
     {
-      "name": "Notes"
+      "name": "Conversations"
+    },
+    {
+      "name": "People"
     }
   ]
 }

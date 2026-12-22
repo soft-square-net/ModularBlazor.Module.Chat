@@ -2,7 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
-using soft.square.net.WebApi.Modules.Chat.Core.NoteAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 
 namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 
@@ -16,7 +16,9 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
 {
     protected override string Schema => "chat";
 
-    public DbSet<Note> Notes => Set<Note>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ConversationMember> Members => Set<ConversationMember>();
+    public DbSet<Message> Messages => Set<Message>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

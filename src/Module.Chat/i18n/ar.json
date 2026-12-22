@@ -1,0 +1,20 @@
+{
+  "$comment": "Arabic texts of the Chat client module. Keys are the English source texts (a missing key shows English).",
+  "Chat": "المحادثات",
+  "Talk to people in your organisation. Reading needs chat.read, writing chat.send, groups chat.manage.": "تحدّث مع الزملاء في مؤسستك. القراءة تحتاج chat.read والكتابة chat.send والمجموعات chat.manage.",
+  "Conversations": "المحادثات",
+  "Find a person": "ابحث عن شخص",
+  "at least 2 characters": "حرفان على الأقل",
+  "Search": "بحث",
+  "Add to group": "أضف إلى مجموعة",
+  "No one found.": "لا أحد بهذا الاسم.",
+  "Group name": "اسم المجموعة",
+  "Create group": "إنشاء مجموعة",
+  "Unread": "غير مقروءة",
+  "No conversations yet. Find a person to start one.": "لا توجد محادثات بعد. ابحث عن شخص لتبدأ محادثة.",
+  "Choose a conversation.": "اختر محادثة.",
+  "Older messages": "رسائل أقدم",
+  "Write a message": "اكتب رسالة",
+  "Send": "إرسال",
+  "Type at least 2 characters to search.": "اكتب حرفين على الأقل للبحث."
+}
