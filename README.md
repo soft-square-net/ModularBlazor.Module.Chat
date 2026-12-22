@@ -28,22 +28,25 @@ docs/          clean-architecture.md: layers, dependency rules, adding a feature
 The module's id, route prefix and database schema are `chat`; its permissions are `chat.read`, `chat.send`
 and `chat.manage` (groups); none works while acting as another user.
 
-## The example: notes
+## The API (T1)
 
 | Method and route (under `/api/chat`) | Permission | Use case |
 | --- | --- | --- |
-| `GET /notes?page=&pageSize=` | `chat.read` | `ListNotesQuery`: one page, newest first, with the total |
-| `GET /notes/search?text=&page=&pageSize=` | `chat.read` | `SearchNotesQuery`: title or body contains the text, ignoring case |
-| `GET /notes/{id}` | `chat.read` | `GetNoteByIdQuery` |
-| `POST /notes` `{ title, body }` | `chat.write` | `CreateNoteCommand`: 201 with the note |
-| `PUT /notes/{id}` `{ version, title, body }` | `chat.write` | `EditNoteCommand`: 409 if the note changed since `version` |
-| `DELETE /notes/{id}?version=` | `chat.write` | `DeleteNoteCommand`: 204; 409 if the note changed since `version` |
+| `GET /conversations` | `chat.read` | `ListConversationsQuery`: my chats, most recent first, with unread counts |
+| `POST /conversations/direct` `{ userId }` | `chat.send` | `StartDirectCommand`: the chat with a tenant member (existing or new) |
+| `POST /conversations` `{ title, memberIds }` | `chat.manage` | `CreateGroupCommand`: a private group; 201 |
+| `GET /conversations/{id}/messages?afterSeq=&beforeSeq=&take=` | `chat.read` | `GetMessagesQuery`: newest page, what I missed, or older ones; 404 for a non-member |
+| `POST /conversations/{id}/messages` `{ text }` | `chat.send` | `SendMessageCommand`: 201; 409 if two senders raced, send again |
+| `POST /conversations/{id}/read` `{ seq }` | `chat.read` | `MarkReadCommand`: moves my read position forward |
+| `GET /people?q=` | `chat.read` | `FindPeopleQuery`: tenant members by name |
+
+Live notices go to each member's own topic `user:{id}`: `chat.message`, `chat.read`, `chat.conversation`.
 
 Every call needs a signed-in caller in a tenant (`X-Tenant` header or the token's tenant). The setting
 `Chat:MaxPageSize` (default 100) caps the page size; change it on the Host Modules page.
 
-In the Blazor client, the **Chat** menu entry opens the Notes page (`/chat`): the notes a page at a time,
-a search box, and a form to add a note or, from a row, edit or delete it. It calls the API through
+In the Blazor client, the **Chat** menu entry opens the Chat page (`/chat`): conversations with unread counts,
+the open conversation's messages, a box to write, and a search to start a chat or a group. It calls the API through
 `ChatClient`, so what a user may do is what the API allows; its errors (403, 409, ...) show as messages.
 
 ## Building
