@@ -445,6 +445,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.Property<bool>("AllowCalls")
                         .HasColumnType("BOOLEAN");
 
+                    b.Property<bool>("AllowGroupCalls")
+                        .HasColumnType("BOOLEAN");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("BOOLEAN");
 

@@ -1928,6 +1928,10 @@
           "allowCalls": {
             "type": "boolean",
             "default": false
+          },
+          "allowGroupCalls": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -2553,6 +2557,10 @@
             }
           },
           "allowCalls": {
+            "type": "boolean",
+            "default": false
+          },
+          "allowGroupCalls": {
             "type": "boolean",
             "default": false
           }

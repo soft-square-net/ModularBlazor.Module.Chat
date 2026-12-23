@@ -255,6 +255,7 @@
             <label class="mud-input-label">@L["Rule for your organisation"]</label>
             <label class="ch-check"><input type="checkbox" @bind="_policyEnabled" /> @L["Allow chats with other organisations"]</label>
             <label class="ch-check"><input type="checkbox" @bind="_policyCalls" /> @L["Allow audio and video calls with other organisations (through a relay server)"]</label>
+            <label class="ch-check"><input type="checkbox" @bind="_policyGroupCalls" /> @L["Allow group calls with other organisations"]</label>
             <select class="mud-input-slot" aria-label="@L["Which organisations"]" @bind="_policyMode">
               <option value="open">@L["Any organisation"]</option>
               <option value="allowlist">@L["Only the organisations listed"]</option>
@@ -501,7 +502,7 @@
   private ExternalPolicyDto? _policy;
   private List<InvitationDto> _invitations = [];
   private string _handle = "", _inviteHandle = "", _inviteNote = "", _policyMode = "open", _policyTenants = "";
-  private bool _discoverable, _policyEnabled, _policyCalls;
+  private bool _discoverable, _policyEnabled, _policyCalls, _policyGroupCalls;
   private readonly List<MessageAttachment> _draftFiles = [];
   private List<ChannelDto> _channels = [];
   private string _channelTitle = "", _messageQuery = "";
@@ -1297,6 +1298,7 @@
         _policy = await Api.GetExternalPolicyAsync(); // administrators only: others get 403 and no rule form
         _policyEnabled = _policy.Enabled;
         _policyCalls = _policy.AllowCalls == true;
+        _policyGroupCalls = _policy.AllowGroupCalls == true;
         _policyMode = _policy.Mode;
         _policyTenants = string.Join(", ", _policy.Tenants);
       }
@@ -1315,7 +1317,7 @@
     await RunAsync(async () =>
     {
       var tenants = _policyTenants.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants, AllowCalls = _policyCalls });
+      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants, AllowCalls = _policyCalls, AllowGroupCalls = _policyGroupCalls });
       _profile = await Api.GetChatProfileAsync();
       await MudTail.ToastAsync(L["Saved."], "success");
     });

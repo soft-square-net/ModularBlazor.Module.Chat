@@ -3,7 +3,10 @@ using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Chat.Core.CallAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
 
@@ -31,7 +34,8 @@ public sealed record RoomDto(string Url, string Token, string Room, int ExpiresI
 public sealed record JoinRoomCommand(int ConversationId, string? Media, bool Ring) : ICommand<Result<RoomDto>>;
 
 public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ITenantContext tenant,
-    ChatNames names, ChatLive live, IOptions<ChatOptions> options, TimeProvider clock) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
+    ChatNames names, ChatLive live, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalPolicy>? policies = null,
+    IReadRepository<ExternalBlock>? blocks = null, IExternalPeers? peers = null) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(JoinRoomCommand command, CancellationToken ct)
     {
@@ -43,6 +47,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         if (!CallSignals.Media.Contains(media)) return Result<RoomDto>.Invalid(new ValidationError("A call is audio or video."));
         var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
         if (chat is null || !chat.HasMember(me)) return Result<RoomDto>.NotFound("Conversation not found.");
+        if (chat.Kind == ConversationKind.External) return await JoinExternalAsync(chat, me, tenantId, media, o, ct);
         if (chat.Kind is not (ConversationKind.Group or ConversationKind.Channel)) return Result<RoomDto>.Invalid(new ValidationError("Group calls are for groups and channels."));
 
         var room = LiveKit.RoomName(tenantId, chat.Id);
@@ -53,6 +58,62 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         if (command.Ring && chat.Members.Count <= o.GroupCallRingLimit && await calls.FirstOrDefaultAsync(new OpenCallSpec(chat.Id), ct) is null)
             await live.GroupCallAsync(chat, me, new { conversationId = chat.Id, from = me, name = who, media, title = chat.Title });
 
+        return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
+    }
+
+    /// <summary>
+    /// The room of an external chat (T8): both organisations must allow group calls, this person must not have blocked the other, and
+    /// the tenant with the smaller id is the host that mints the tokens. The host's person gets theirs here; the other side asks the
+    /// host through the module's single door between tenants, so only the host ever signs a token for the other side.
+    /// </summary>
+    private async Task<Result<RoomDto>> JoinExternalAsync(Conversation chat, string me, string mine, string media, ChatOptions o, CancellationToken ct)
+    {
+        const string off = "Group calls with other organisations are switched off for your organisation, or for that one.";
+        if (policies is null || blocks is null || peers is null || chat.PeerTenantId is not { Length: > 0 } other || chat.PeerUserId is not { Length: > 0 } peerUser)
+            return Result<RoomDto>.NotFound("Conversation not found.");
+        if (!ExternalPolicy.AllowsGroupCalls(await policies.FirstOrDefaultAsync(new PolicySpec(), ct), other)) return Result<RoomDto>.Forbidden(off);
+        if (await blocks.FirstOrDefaultAsync(new BlockedSpec(me, other, peerUser), ct) is not null) return Result<RoomDto>.Forbidden(off);
+
+        var pairId = chat.Key[2..];
+        var who = (await names.ResolveAsync([me], ct)).GetValueOrDefault(me, me);
+        if (LiveKit.HostTenant(mine, other) == mine)
+        {
+            var room = LiveKit.PairRoomName(pairId);
+            var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow());
+            return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
+        }
+        var answer = await peers.SendAsync(other, new RequestExternalRoomTokenCommand(pairId, mine, me, who, media), ct);
+        return answer.IsSuccess ? Result<RoomDto>.Success(answer.Value) : Result<RoomDto>.Forbidden("The other organisation could not take the call.");
+    }
+}
+
+/// <summary>
+/// A person of the other organisation asks the host for a join token of the room of their external chat (internal: only the
+/// module's own door runs it, no endpoint takes it from a client). The host checks its own side again: the chat's recorded peer,
+/// its policy, its block list. A guest never gets the right to mute or remove people.
+/// </summary>
+public sealed record RequestExternalRoomTokenCommand(string PairId, string FromTenant, string FromUser, string DisplayName, string Media) : ICommand<Result<RoomDto>>;
+
+public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies, IReadRepository<ExternalBlock> blocks,
+    ITenantContext tenant, IOptions<ChatOptions> options, TimeProvider clock) : ICommandHandler<RequestExternalRoomTokenCommand, Result<RoomDto>>
+{
+    public async ValueTask<Result<RoomDto>> Handle(RequestExternalRoomTokenCommand command, CancellationToken ct)
+    {
+        var o = options.Value;
+        if (!o.CallsEnabled || !o.GroupCallsOn) return Result<RoomDto>.Forbidden();
+        if (tenant.TenantId is not { Length: > 0 } mine || LiveKit.HostTenant(mine, command.FromTenant) != mine) return Result<RoomDto>.Forbidden();
+        if (!CallSignals.Media.Contains(command.Media)) return Result<RoomDto>.Invalid(new ValidationError("A call is audio or video."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
+        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant || chat.PeerUserId != command.FromUser) return Result<RoomDto>.NotFound();
+        if (!ExternalPolicy.AllowsGroupCalls(await policies.FirstOrDefaultAsync(new PolicySpec(), ct), command.FromTenant)) return Result<RoomDto>.Forbidden();
+        var local = chat.Members.FirstOrDefault()?.UserId;
+        if (local is null || await blocks.FirstOrDefaultAsync(new BlockedSpec(local, command.FromTenant, command.FromUser), ct) is not null) return Result<RoomDto>.Forbidden();
+
+        var name = command.DisplayName.Trim();
+        if (name.Length == 0) name = command.FromUser;
+        if (name.Length > 100) name = name[..100];
+        var room = LiveKit.PairRoomName(command.PairId);
+        var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(command.FromTenant, command.FromUser), name, admin: false, clock.GetUtcNow());
         return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
     }
 }

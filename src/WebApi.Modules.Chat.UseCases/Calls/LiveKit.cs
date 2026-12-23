@@ -14,6 +14,18 @@ public static class LiveKit
     /// <summary>The room of a group or channel: <c>chat-{tenant}-{conversation}</c>. The tenant is in the name so a webhook finds its way back.</summary>
     public static string RoomName(string tenantId, int conversationId) => $"chat-{tenantId}-{conversationId}";
 
+    /// <summary>
+    /// The room of an external chat, shared by the two organisations: <c>chatx-{pair}</c>. The prefix differs from <c>chat-</c> on
+    /// purpose, so a pair id can never read as a tenant and a conversation (<see cref="ParseRoom"/> answers null for it).
+    /// </summary>
+    public static string PairRoomName(string pairId) => $"chatx-{pairId}";
+
+    /// <summary>The tenant that mints the tokens and keeps the history of a pair room: the smaller tenant id, so both sides agree without asking and a call started from both sides is one room.</summary>
+    public static string HostTenant(string a, string b) => string.CompareOrdinal(a, b) <= 0 ? a : b;
+
+    /// <summary>The media-server identity of a person in a pair room: the tenant is part of it, so users of different tenants never clash.</summary>
+    public static string GuestIdentity(string tenantId, string userId) => $"{tenantId}:{userId}";
+
     /// <summary>The tenant and conversation of a room name made by <see cref="RoomName"/>, or null.</summary>
     public static (string Tenant, int Conversation)? ParseRoom(string? room)
     {
