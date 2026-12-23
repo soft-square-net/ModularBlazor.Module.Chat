@@ -179,7 +179,7 @@
               <li class="ch-report">
                 <span class="ch-name" dir="auto">@ReasonText(report.Reason) · @report.SenderName</span>
                 <span class="ch-preview" dir="auto">@report.TextCopy</span>
-                <span class="mn-muted" dir="auto">@L["Reported by"] @report.ReporterName@(string.IsNullOrEmpty(report.Note) ? "" : ": " + report.Note)</span>
+                <span class="mn-muted" dir="auto">@L["Reported by"] @ReporterLabel(report)@(string.IsNullOrEmpty(report.Note) ? "" : ": " + report.Note)</span>
                 @if (report.Status == "open")
                 {
                   <span class="ch-actions">
@@ -554,6 +554,10 @@
   }
 
   private List<MyReportDto> _myReports = [];
+
+  /// <summary>A report from the other side of a chat with another organisation names only that organisation.</summary>
+  private string ReporterLabel(ReportDto report) =>
+    report.ReporterId.StartsWith("external:", StringComparison.Ordinal) ? $"{L["Another organisation"].Value} ({report.ReporterId["external:".Length..]})" : report.ReporterName;
 
   private async Task ShowMyDataAsync()
   {

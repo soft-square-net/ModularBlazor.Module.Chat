@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Chat.Core.ModerationAggregate;
@@ -40,8 +42,8 @@ public sealed record ReportDto(int Id, int ConversationId, long Seq, string Send
 public sealed record ReportMessageCommand(int ConversationId, long Seq, string Reason, string? Note) : ICommand<Result>;
 
 /// <summary>A member reports a message of someone else in a chat they belong to. Once per person and message; the text is copied into the report.</summary>
-public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, IAccessScopes access, TimeProvider clock, IOptions<ChatOptions> options)
-    : ICommandHandler<ReportMessageCommand, Result>
+public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, IAccessScopes access, TimeProvider clock, IOptions<ChatOptions> options,
+    IExternalPeers? peers = null, ITenantContext? tenant = null) : ICommandHandler<ReportMessageCommand, Result>
 {
     public async ValueTask<Result> Handle(ReportMessageCommand command, CancellationToken ct)
     {
@@ -58,6 +60,42 @@ public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IR
         if (options.Value.MaxReportsPerHour > 0 && (await reports.ListAsync(new ReportsOfReporterSpec(me, options.Value.MaxReportsPerHour), ct)).Count(r => r.CreatedAt > now.AddHours(-1)) >= options.Value.MaxReportsPerHour)
             return Result.Conflict("You have sent many reports in the last hour. Please try again later.");
         await reports.AddAsync(new MessageReport(chat.Id, message.Seq, message.SenderId, me, command.Reason, command.Note, message.Text, now), ct);
+
+        // A message of the other organisation in an external chat: its moderators get the report too (best effort, no name of the reporter).
+        if (chat.Kind == ConversationKind.External && chat.PeerTenantId is { } peerTenant && message.ExternalId.Length > 0 && peers is not null && tenant?.TenantId is { } mine)
+        {
+            try { await peers.SendAsync(peerTenant, new ReceiveExternalReportCommand(chat.Key[2..], mine, me, message.ExternalId, command.Reason, command.Note), ct); }
+            catch (Exception) when (!ct.IsCancellationRequested) { /* the report is saved here; the other organisation may be down */ }
+        }
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// Run in the other tenant's scope: a report of one of that tenant's own messages by the person on the other side of an external chat.
+/// The text is taken from this tenant's copy of the message, never from the sender of the command; the reporter is not named (reporter
+/// "external:{tenant}"). Once per message, and the same hourly limit applies to the other organisation. (Internal.)
+/// </summary>
+public sealed record ReceiveExternalReportCommand(string PairId, string FromTenant, string FromUser, string ExternalId, string Reason, string? Note) : ICommand<Result>;
+
+public sealed class ReceiveExternalReportHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, TimeProvider clock, IOptions<ChatOptions> options)
+    : ICommandHandler<ReceiveExternalReportCommand, Result>
+{
+    public const string ReporterPrefix = "external:";
+
+    public async ValueTask<Result> Handle(ReceiveExternalReportCommand command, CancellationToken ct)
+    {
+        if (!ReportReasons.All.Contains(command.Reason)) return Result.Invalid(new ValidationError(nameof(command.Reason), "Choose a reason for the report."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
+        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant || chat.PeerUserId != command.FromUser) return Result.NotFound();
+        var message = await messages.FirstOrDefaultAsync(new MessageByExternalIdSpec(chat.Id, command.ExternalId), ct);
+        if (message is null || message.IsDeleted || message.SenderId == chat.PeerUserId) return Result.NotFound("Message not found."); // only this tenant's own messages can be reported by the other side
+        var reporter = ReporterPrefix + command.FromTenant;
+        if (await reports.FirstOrDefaultAsync(new ReportOfSpec(reporter, chat.Id, message.Seq), ct) is not null) return Result.Success();
+        var now = clock.GetUtcNow();
+        if (options.Value.MaxReportsPerHour > 0 && (await reports.ListAsync(new ReportsOfReporterSpec(reporter, options.Value.MaxReportsPerHour), ct)).Count(r => r.CreatedAt > now.AddHours(-1)) >= options.Value.MaxReportsPerHour)
+            return Result.Conflict("Too many reports from that organisation in the last hour.");
+        await reports.AddAsync(new MessageReport(chat.Id, message.Seq, message.SenderId, reporter, command.Reason, command.Note, message.Text, now), ct);
         return Result.Success();
     }
 }
@@ -130,7 +168,7 @@ public sealed class ResolveReportHandler(IRepository<MessageReport> reports, IRe
         report.Resolve(command.Action == "remove" ? "removed" : "dismissed", me, command.Note, now);
         await reports.UpdateAsync(report, ct);
         await audit.WriteAsync($"report.{command.Action}", $"report:{report.Id} chat:{report.ConversationId} #{report.Seq}", command.Note, ct);
-        await live.ReportResolvedAsync(report.ReporterId, report.Id, report.Status, ct);
+        if (!report.ReporterId.StartsWith(ReceiveExternalReportHandler.ReporterPrefix, StringComparison.Ordinal)) await live.ReportResolvedAsync(report.ReporterId, report.Id, report.Status, ct);
         return Result.Success();
     }
 }
