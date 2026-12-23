@@ -64,6 +64,56 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Sql
                     b.ToTable("call_records", "chat");
                 });
 
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.CallAggregate.PairCallRecord", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("Hosted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("PairId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("Peak")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Present")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("StartedBy")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("StartedByName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "PairId", "StartedAt");
+
+                    b.ToTable("pair_call_records", "chat");
+                });
+
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.ChatNotice", b =>
                 {
                     b.Property<int>("Id")

@@ -889,7 +889,7 @@
   private async Task LoadHistoryAsync()
   {
     _history = [];
-    if (!_groupCalls || _current is not { Kind: "group" or "channel" } chat) return;
+    if (!_groupCalls || _current is not { Kind: "group" or "channel" or "external" } chat) return;
     try { _history = [.. await Api.ListCallsAsync(chat.Id)]; }
     catch (ChatApiException) { /* history is a nicety */ }
   }

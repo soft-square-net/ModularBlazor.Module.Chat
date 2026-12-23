@@ -13,3 +13,15 @@ public sealed class CallRecordConfiguration : IEntityTypeConfiguration<CallRecor
         call.HasIndex(c => new { c.TenantId, c.ConversationId, c.StartedAt });
     }
 }
+
+public sealed class PairCallRecordConfiguration : IEntityTypeConfiguration<PairCallRecord>
+{
+    public void Configure(EntityTypeBuilder<PairCallRecord> call)
+    {
+        call.ToTable("pair_call_records");
+        call.Property(c => c.PairId).HasMaxLength(64);
+        call.Property(c => c.StartedBy).HasMaxLength(PairCallRecord.IdentityMaxLength);
+        call.Property(c => c.StartedByName).HasMaxLength(PairCallRecord.NameMaxLength);
+        call.HasIndex(c => new { c.TenantId, c.PairId, c.StartedAt });
+    }
+}

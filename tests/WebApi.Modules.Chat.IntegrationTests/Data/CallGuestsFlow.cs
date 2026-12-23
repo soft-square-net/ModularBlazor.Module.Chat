@@ -164,7 +164,7 @@ public sealed class CallGuestsFlow : IDisposable
         }
         var room = await JoinAsync("globex", "g2");
         room.IsSuccess.ShouldBeTrue();
-        room.Value.Room.ShouldBe("chatx-" + Pair);
+        room.Value.Room.ShouldBe("chatx-acme-" + Pair);
         var claims = Claims(room.Value.Token);
         claims.GetProperty("sub").GetString().ShouldBe("globex:g2");
         claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean().ShouldBeFalse();

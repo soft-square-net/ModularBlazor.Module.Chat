@@ -70,9 +70,12 @@ public class ExternalGroupCallHandlers
     {
         LiveKit.HostTenant("acme", "globex").ShouldBe("acme");
         LiveKit.HostTenant("globex", "acme").ShouldBe("acme");
-        LiveKit.PairRoomName("p1").ShouldBe("chatx-p1");
-        LiveKit.ParseRoom(LiveKit.PairRoomName("p1")).ShouldBeNull();
-        LiveKit.ParseRoom(LiveKit.PairRoomName("p1-7")).ShouldBeNull();
+        LiveKit.PairRoomName("acme", "p1").ShouldBe("chatx-acme-p1");
+        LiveKit.ParseRoom(LiveKit.PairRoomName("acme", "p1")).ShouldBeNull();
+        LiveKit.ParseRoom(LiveKit.PairRoomName("acme", "p1-7")).ShouldBeNull();
+        LiveKit.ParsePairRoom("chatx-my-org-0123456789abcdef0123456789abcdef").ShouldBe(("my-org", "0123456789abcdef0123456789abcdef"));
+        LiveKit.ParsePairRoom("chat-acme-7").ShouldBeNull();
+        LiveKit.ParsePairRoom("chatx-acme-").ShouldBeNull();
         LiveKit.GuestIdentity("acme", "a").ShouldBe("acme:a");
     }
 
@@ -84,11 +87,11 @@ public class ExternalGroupCallHandlers
 
         var room = (await Join().Handle(new JoinRoomCommand(chat.Id, "video", false), Ct)).Value;
 
-        room.Room.ShouldBe("chatx-pair");
+        room.Room.ShouldBe("chatx-acme-pair");
         var claims = Claims(room.Token);
         claims.GetProperty("sub").GetString().ShouldBe("acme:a");
         claims.GetProperty("name").GetString().ShouldBe("Name a");
-        claims.GetProperty("video").GetProperty("room").GetString().ShouldBe("chatx-pair");
+        claims.GetProperty("video").GetProperty("room").GetString().ShouldBe("chatx-acme-pair");
         claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean().ShouldBeTrue();
         await _peers.DidNotReceiveWithAnyArgs().SendAsync<RoomDto>(default!, default!, default);
     }
@@ -99,7 +102,7 @@ public class ExternalGroupCallHandlers
         Tenant("globex");
         var chat = External("acme");
         object? sent = null;
-        var given = new RoomDto("wss://sfu.example", "tok", "chatx-pair", 600);
+        var given = new RoomDto("wss://sfu.example", "tok", "chatx-acme-pair", 600);
         _peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<RoomDto>>>(), Arg.Any<CancellationToken>())
             .Returns(call => { sent = call.ArgAt<ICommand<Result<RoomDto>>>(1); return Result<RoomDto>.Success(given); });
 
@@ -148,12 +151,12 @@ public class ExternalGroupCallHandlers
 
         var room = (await Request().Handle(Ask(name: "  Zed Guest  "), Ct)).Value;
 
-        room.Room.ShouldBe("chatx-pair");
+        room.Room.ShouldBe("chatx-acme-pair");
         var claims = Claims(room.Token);
         claims.GetProperty("sub").GetString().ShouldBe("globex:z");
         claims.GetProperty("name").GetString().ShouldBe("Zed Guest");
         var video = claims.GetProperty("video");
-        video.GetProperty("room").GetString().ShouldBe("chatx-pair");
+        video.GetProperty("room").GetString().ShouldBe("chatx-acme-pair");
         video.GetProperty("roomJoin").GetBoolean().ShouldBeTrue();
         video.GetProperty("roomAdmin").GetBoolean().ShouldBeFalse();
     }

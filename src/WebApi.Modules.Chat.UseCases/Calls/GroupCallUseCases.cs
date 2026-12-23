@@ -79,7 +79,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         var who = (await names.ResolveAsync([me], ct)).GetValueOrDefault(me, me);
         if (LiveKit.HostTenant(mine, other) == mine)
         {
-            var room = LiveKit.PairRoomName(pairId);
+            var room = LiveKit.PairRoomName(mine, pairId);
             var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow());
             if (ring) await RingAsync(other, pairId, mine, me, who, media, ct);
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
@@ -128,7 +128,7 @@ public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation
         var name = command.DisplayName.Trim();
         if (name.Length == 0) name = command.FromUser;
         if (name.Length > 100) name = name[..100];
-        var room = LiveKit.PairRoomName(command.PairId);
+        var room = LiveKit.PairRoomName(mine, command.PairId);
         var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(command.FromTenant, command.FromUser), name, admin: false, clock.GetUtcNow());
         return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
     }
@@ -173,14 +173,21 @@ public sealed record CallDto(int Id, string? StartedBy, string? StartedByName, D
 public sealed record ListCallsQuery(int ConversationId) : IQuery<Result<IReadOnlyList<CallDto>>>;
 
 /// <summary>The latest group calls of a chat, for its members.</summary>
-public sealed class ListCallsHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ChatNames names)
-    : IQueryHandler<ListCallsQuery, Result<IReadOnlyList<CallDto>>>
+public sealed class ListCallsHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ChatNames names,
+    IReadRepository<PairCallRecord>? pairCalls = null) : IQueryHandler<ListCallsQuery, Result<IReadOnlyList<CallDto>>>
 {
     public async ValueTask<Result<IReadOnlyList<CallDto>>> Handle(ListCallsQuery query, CancellationToken ct)
     {
         if (access.UserId is not { Length: > 0 } me) return Result<IReadOnlyList<CallDto>>.Unauthorized("Sign in first.");
         var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(query.ConversationId), ct);
         if (chat is null || !chat.HasMember(me)) return Result<IReadOnlyList<CallDto>>.NotFound("Conversation not found.");
+        if (chat.Kind == ConversationKind.External)
+        {
+            // An external chat keeps its calls per pair, in both organisations; the person's name came with the call.
+            if (pairCalls is null) return Result<IReadOnlyList<CallDto>>.Success([]);
+            var pair = await pairCalls.ListAsync(new PairCallsOfSpec(chat.Key[2..], 20), ct);
+            return Result<IReadOnlyList<CallDto>>.Success([.. pair.Select(c => new CallDto(c.Id, c.StartedBy, c.StartedByName, c.StartedAt, c.EndedAt, c.Peak))]);
+        }
         var list = await calls.ListAsync(new CallsOfSpec(chat.Id, 20), ct);
         var who = await names.ResolveAsync(list.Where(c => c.StartedBy is not null).Select(c => c.StartedBy!), ct);
         return Result<IReadOnlyList<CallDto>>.Success([.. list.Select(c => new CallDto(c.Id, c.StartedBy, c.StartedBy is null ? null : who.GetValueOrDefault(c.StartedBy, c.StartedBy), c.StartedAt, c.EndedAt, c.Peak))]);
