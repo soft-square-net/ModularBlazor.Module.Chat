@@ -382,7 +382,7 @@
           <section class="ch-calls" aria-label="@L["Colleagues in the call"]">
             <p class="mn-muted">@L["Colleagues you add can join the call only if the other person agrees."]</p>
             <ul>
-              @foreach (var guest in _guests)
+              @foreach (var guest in _guests.Where(g => g.Status != "removed"))
               {
                 <li>
                   <span dir="auto">@guest.Name</span>
@@ -392,9 +392,13 @@
                     <button type="button" class="mud-button-root mud-button-filled mud-button-success mud-button-small" @onclick="() => AnswerGuestAsync(guest.Id, true)" disabled="@Busy">@L["Accept"]</button>
                     <button type="button" class="mud-button-root mud-button-outlined mud-button-small" @onclick="() => AnswerGuestAsync(guest.Id, false)" disabled="@Busy">@L["Decline"]</button>
                   }
+                  @if (guest.Status is "accepted" || (guest.Status == "pending" && guest.Direction == "outgoing"))
+                  {
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => RemoveGuestAsync(guest.Id)" disabled="@Busy">@(guest.Status == "pending" ? L["Withdraw"].Value : L["Remove"].Value)</button>
+                  }
                 </li>
               }
-              @if (_guests.Count == 0) { <li class="mn-muted ch-empty">@L["No colleagues added yet."]</li> }
+              @if (_guests.All(g => g.Status == "removed")) { <li class="mn-muted ch-empty">@L["No colleagues added yet."]</li> }
             </ul>
             <form @onsubmit="FindGuestsAsync" @onsubmit:preventDefault="true">
               <input type="search" class="ch-input" dir="auto" placeholder="@L["Search your colleagues"]" aria-label="@L["Search your colleagues"]" @bind="_guestQuery" @bind:event="oninput" />
@@ -407,7 +411,7 @@
                 {
                   <li>
                     <span dir="auto">@person.DisplayName</span>
-                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => AddGuestAsync(person.UserId)" disabled="@(Busy || _guests.Any(g => g.Direction == "outgoing" && g.Name == person.DisplayName && g.Status != "declined"))">@L["Add to the call"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => AddGuestAsync(person.UserId)" disabled="@(Busy || _guests.Any(g => g.Direction == "outgoing" && g.Name == person.DisplayName && g.Status is "pending" or "accepted"))">@L["Add to the call"]</button>
                   </li>
                 }
                 @if (_guestPeople.Count == 0) { <li class="mn-muted ch-empty">@L["No one found."]</li> }
@@ -906,6 +910,7 @@
   {
     "accepted" => L["Accepted"].Value,
     "declined" => L["Declined"].Value,
+    "removed" => L["Removed"].Value,
     _ => L["Waiting for an answer"].Value
   };
 
@@ -946,6 +951,13 @@
       _guestPeople = null;
       _guestQuery = "";
       await MudTail.ToastAsync(L["Sent. The other person must agree before your colleague can join."], "success");
+    });
+
+  private async Task RemoveGuestAsync(int id) =>
+    await RunAsync(async () =>
+    {
+      await Api.RemoveCallGuestAsync(id);
+      await LoadGuestsAsync();
     });
 
   private async Task AnswerGuestAsync(int id, bool accept) =>

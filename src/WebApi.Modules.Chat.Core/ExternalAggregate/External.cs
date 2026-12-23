@@ -192,7 +192,7 @@ public sealed class ExternalBlock : AggregateRoot<int>, ITenantOwned
 
 public enum GuestDirection { Outgoing = 0, Incoming = 1 }
 
-public enum GuestStatus { Pending = 0, Accepted = 1, Declined = 2 }
+public enum GuestStatus { Pending = 0, Accepted = 1, Declined = 2, Removed = 3 }
 
 /// <summary>
 /// A colleague of one organisation added to the group call of an external pair (T8). Each organisation keeps its own rows:
@@ -243,6 +243,14 @@ public sealed class ExternalCallGuest : AggregateRoot<int>, ITenantOwned
     {
         if (Direction != GuestDirection.Outgoing) throw new DomainException("This proposal is not ours.");
         Settle(accepted, now);
+    }
+
+    /// <summary>Either pair member takes a colleague out of the call (a proposal still waiting is withdrawn). The colleague gets no new token; one already handed out lapses with its time.</summary>
+    public void Remove(DateTimeOffset now)
+    {
+        if (Status is not (GuestStatus.Pending or GuestStatus.Accepted)) throw new DomainException("This colleague is not in the call.");
+        Status = GuestStatus.Removed;
+        RespondedAt = now;
     }
 
     private void Settle(bool accept, DateTimeOffset now)
