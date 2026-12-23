@@ -58,18 +58,22 @@ public sealed class ExternalPolicy : AggregateRoot<int>, ITenantOwned
     /// <summary>Audio and video calls with people of other organisations (T5b). Off until an administrator turns it on; needed on both sides.</summary>
     public bool AllowCalls { get; private set; }
 
+    /// <summary>Group calls with people of other organisations, in the room of an external chat (T8). Off until an administrator turns it on; needed on both sides, besides "allow chats".</summary>
+    public bool AllowGroupCalls { get; private set; }
+
     /// <summary>Tenant ids, comma separated.</summary>
     public string TenantsCsv { get; private set; } = "";
 
     public IReadOnlyList<string> Tenants => TenantsCsv.Length == 0 ? [] : TenantsCsv.Split(',');
 
-    public void Set(bool enabled, ExternalMode mode, IEnumerable<string>? tenants, bool allowCalls = false)
+    public void Set(bool enabled, ExternalMode mode, IEnumerable<string>? tenants, bool allowCalls = false, bool allowGroupCalls = false)
     {
         var list = (tenants ?? []).Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().Order(StringComparer.Ordinal).ToList();
         var csv = string.Join(',', list);
         if (csv.Length > ListMaxLength) throw new DomainException("The tenant list is too long.");
         Enabled = enabled;
         AllowCalls = allowCalls;
+        AllowGroupCalls = allowGroupCalls;
         Mode = mode;
         TenantsCsv = csv;
     }
@@ -84,6 +88,8 @@ public sealed class ExternalPolicy : AggregateRoot<int>, ITenantOwned
     public static bool Allows(ExternalPolicy? policy, string otherTenantId) => policy?.Allows(otherTenantId) == true;
 
     public static bool AllowsCalls(ExternalPolicy? policy, string otherTenantId) => policy?.Allows(otherTenantId) == true && policy.AllowCalls;
+
+    public static bool AllowsGroupCalls(ExternalPolicy? policy, string otherTenantId) => policy?.Allows(otherTenantId) == true && policy.AllowGroupCalls;
 }
 
 public enum InvitationDirection { Incoming = 0, Outgoing = 1 }

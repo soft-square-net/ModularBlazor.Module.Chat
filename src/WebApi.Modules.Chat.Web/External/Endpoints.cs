@@ -17,13 +17,13 @@ public sealed class GetPolicy : IEndpoint
 public sealed class SetPolicy : IEndpoint
 {
     /// <summary>The request body. <c>Mode</c>: open, allowlist or denylist.</summary>
-    public sealed record PolicyBody(bool Enabled, string Mode, IReadOnlyList<string>? Tenants = null, bool AllowCalls = false);
+    public sealed record PolicyBody(bool Enabled, string Mode, IReadOnlyList<string>? Tenants = null, bool AllowCalls = false, bool AllowGroupCalls = false);
 
     public static RouteHandlerBuilder Map(IEndpointRouteBuilder external) =>
         external.MapPut("/policy", HandleAsync).RequirePermission(ChatPermissions.Manage).WithName("Chat_SetExternalPolicy");
 
     private static async Task<Results<Ok<ExternalPolicyDto>, ProblemHttpResult>> HandleAsync(PolicyBody request, ISender sender, CancellationToken ct) =>
-        (await sender.Send(new SetExternalPolicyCommand(request.Enabled, request.Mode, request.Tenants, request.AllowCalls), ct)).ToOkResult();
+        (await sender.Send(new SetExternalPolicyCommand(request.Enabled, request.Mode, request.Tenants, request.AllowCalls, request.AllowGroupCalls), ct)).ToOkResult();
 }
 
 /// <summary>GET /external/me: the caller's handle and whether others can find them.</summary>

@@ -182,6 +182,8 @@
   "Name the channel.": "سمِّ القناة.",
   "That channel was not found.": "لم نجد هذه القناة.",
   "Calls are switched off.": "المكالمات متوقفة.",
+  "Allow group calls with other organisations": "السماح بالمكالمات الجماعية مع المؤسسات الأخرى",
+  "Group calls with other organisations are switched off for your organisation, or for that one.": "المكالمات الجماعية مع المؤسسات الأخرى متوقفة في مؤسستك أو في تلك المؤسسة.",
   "Calls with other organisations need a relay (TURN) server.": "المكالمات مع المؤسسات الأخرى تحتاج إلى خادم وسيط (TURN).",
   "Unknown call signal.": "إشارة مكالمة غير معروفة.",
   "Bad call id.": "معرّف المكالمة غير صالح.",

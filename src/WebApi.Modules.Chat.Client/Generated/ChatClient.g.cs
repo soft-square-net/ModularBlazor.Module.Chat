@@ -4488,6 +4488,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
         [System.Text.Json.Serialization.JsonPropertyName("allowCalls")]
         public bool? AllowCalls { get; set; } = false;
 
+        [System.Text.Json.Serialization.JsonPropertyName("allowGroupCalls")]
+        public bool? AllowGroupCalls { get; set; } = false;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]
@@ -5174,6 +5177,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Client
 
         [System.Text.Json.Serialization.JsonPropertyName("allowCalls")]
         public bool? AllowCalls { get; set; } = false;
+
+        [System.Text.Json.Serialization.JsonPropertyName("allowGroupCalls")]
+        public bool? AllowGroupCalls { get; set; } = false;
 
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
