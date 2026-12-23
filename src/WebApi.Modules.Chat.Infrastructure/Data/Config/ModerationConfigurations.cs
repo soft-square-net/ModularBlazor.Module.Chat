@@ -15,6 +15,7 @@ public sealed class MessageReportConfiguration : IEntityTypeConfiguration<Messag
         report.Property(r => r.Reason).HasMaxLength(20).IsRequired();
         report.Property(r => r.Status).HasMaxLength(12).IsRequired();
         report.Property(r => r.Note).HasMaxLength(500);
+        report.Property(r => r.PeerOutcome).HasMaxLength(12).IsRequired().HasDefaultValue("");
         report.Property(r => r.ResolutionNote).HasMaxLength(500);
         report.Property(r => r.TextCopy).HasMaxLength(2000);
         report.HasIndex(r => new { r.TenantId, r.Status });

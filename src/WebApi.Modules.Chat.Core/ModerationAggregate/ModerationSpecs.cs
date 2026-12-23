@@ -20,6 +20,12 @@ public sealed class ReportOfSpec : SingleResultSpecification<MessageReport>
         Query.Where(r => r.ReporterId == reporterId && r.ConversationId == conversationId && r.Seq == seq);
 }
 
+/// <summary>Every report of one message (by any person).</summary>
+public sealed class ReportsOfMessageSpec : Specification<MessageReport>
+{
+    public ReportsOfMessageSpec(int conversationId, long seq) => Query.Where(r => r.ConversationId == conversationId && r.Seq == seq);
+}
+
 /// <summary>A person's own reports, newest first, so they can see what became of them.</summary>
 public sealed class ReportsOfReporterSpec : Specification<MessageReport>
 {
