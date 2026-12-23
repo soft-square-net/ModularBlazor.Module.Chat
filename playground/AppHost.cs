@@ -48,6 +48,25 @@ var identity = builder.AddProject<Projects.WebApi_Identity_Server>("identity", l
     .WithReference(identityDb, connectionName: "identity").WaitFor(identityDb)
     .WithHttpHealthCheck("/health");
 
+// The media server for group calls (T7): one LiveKit container, with placeholder keys that exist only here. Its webhook
+// (room started, person joined, room ended) goes back to the WebApi on the host. Switch it off with Playground:Sfu=off.
+const string SfuKey = "chat-dev-key";
+const string SfuSecret = "placeholder-secret-for-local-dev-only-0123456789";
+const int SfuPort = 7880;
+var sfuOn = !string.Equals(builder.Configuration["Playground:Sfu"], "off", StringComparison.OrdinalIgnoreCase);
+if (sfuOn)
+{
+    // A plain string: Aspire's own interpolation handler takes only resource references.
+    var sfuConfig = string.Join("\n", "port: 7880", "rtc:", "  tcp_port: 7881", "  udp_port: 7882", "  node_ip: 127.0.0.1", "  use_external_ip: false",
+        "keys:", "  " + SfuKey + ": " + SfuSecret, "webhook:", "  api_key: " + SfuKey, "  urls:", "    - http://host.docker.internal:" + WebApiPort + "/api/chat/calls/webhook");
+    builder.AddContainer("livekit", "livekit/livekit-server", "v1.9.11")
+        .WithHttpEndpoint(port: SfuPort, targetPort: 7880, name: "ws")
+        .WithEndpoint(port: 7881, targetPort: 7881, name: "rtc-tcp", scheme: "tcp")
+        .WithEndpoint(port: 7882, targetPort: 7882, name: "rtc-udp", scheme: "udp", isProxied: false)
+        .WithEnvironment("LIVEKIT_CONFIG", sfuConfig)
+        .WithContainerRuntimeArgs("--add-host=host.docker.internal:host-gateway");
+}
+
 var data = Metadata("PlaygroundData");
 var catalog = Path.Combine(data, mode == "dev" ? "modules" : "modules-install");
 // The client-modules core module keeps its catalog in a folder relative to the WebApi, i.e. inside the platform
@@ -76,8 +95,19 @@ var webApi = builder.AddProject<Projects.WebApi>("webapi", launchProfileName: nu
     .WithEnvironment("Access__DevGrants__1__Tenant", "acme")
     .WithEnvironment("Access__DevGrants__1__Email", "editor@modular.local")
     .WithEnvironment("Access__DevGrants__1__Permissions__0", "chat.read")
+    .WithEnvironment("Access__DevGrants__1__Permissions__1", "chat.send")
+    // Tenant globex (cross-tenant chat): Erin Editor is a member of both tenants; here she may also manage the rule.
+    .WithEnvironment("Access__DevGrants__2__Tenant", "globex")
+    .WithEnvironment("Access__DevGrants__2__Email", "editor@modular.local")
+    .WithEnvironment("Access__DevGrants__2__Permissions__0", "chat.*")
     .WaitFor(identity)
     .WithHttpHealthCheck("/health");
+if (sfuOn)
+{
+    webApi.WithEnvironment("Modules__Settings__chat__Chat__SfuUrl", "ws://localhost:" + SfuPort)
+        .WithEnvironment("Modules__Settings__chat__Chat__SfuApiKey", SfuKey)
+        .WithEnvironment("Modules__Settings__chat__Chat__SfuApiSecret", SfuSecret);
+}
 if (mode == "dev")
 {
     // The server part from its build output (Modules:Local), and the client parts too (the client-modules module's

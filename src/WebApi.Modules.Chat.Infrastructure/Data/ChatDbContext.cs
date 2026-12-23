@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
 
 namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 
@@ -19,6 +20,16 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> Members => Set<ConversationMember>();
     public DbSet<Message> Messages => Set<Message>();
+    public DbSet<ChatNotice> Notices => Set<ChatNotice>();
+    public DbSet<Core.ModerationAggregate.MessageReport> Reports => Set<Core.ModerationAggregate.MessageReport>();
+    public DbSet<Core.ModerationAggregate.LegalHold> Holds => Set<Core.ModerationAggregate.LegalHold>();
+    public DbSet<Core.ModerationAggregate.AuditEntry> Audit => Set<Core.ModerationAggregate.AuditEntry>();
+    public DbSet<Core.ModerationAggregate.EraseRequest> EraseRequests => Set<Core.ModerationAggregate.EraseRequest>();
+    public DbSet<Core.CallAggregate.CallRecord> CallRecords => Set<Core.CallAggregate.CallRecord>();
+    public DbSet<ChatProfile> Profiles => Set<ChatProfile>();
+    public DbSet<ExternalPolicy> ExternalPolicies => Set<ExternalPolicy>();
+    public DbSet<ExternalInvitation> ExternalInvitations => Set<ExternalInvitation>();
+    public DbSet<ExternalBlock> ExternalBlocks => Set<ExternalBlock>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

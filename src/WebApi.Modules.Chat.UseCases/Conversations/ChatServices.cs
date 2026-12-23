@@ -35,6 +35,7 @@ public sealed class ChatLive(IServiceProvider services)
     public const string ReadType = "chat.read";
     public const string ConversationType = "chat.conversation";
     public const string ChangedType = "chat.message.changed";
+    public const string InvitationType = "chat.invitation";
 
     public Task MessageAsync(Conversation chat, Message message, CancellationToken ct) =>
         SendAsync(chat.Members.Select(m => m.UserId), MessageType,
@@ -43,6 +44,34 @@ public sealed class ChatLive(IServiceProvider services)
     public Task ChangedAsync(Conversation chat, Message message, CancellationToken ct) =>
         SendAsync(chat.Members.Select(m => m.UserId), ChangedType,
             new { conversationId = chat.Id, seq = message.Seq, senderId = message.SenderId }, null, ct);
+
+    public const string CallType = "chat.call";
+
+    /// <summary>Relays one call signal (offer, answer, candidate, hang-up...) to the other person of a direct chat. Never stored.</summary>
+    public Task CallAsync(Conversation chat, string from, object signal) =>
+        SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), CallType, signal, null, CancellationToken.None);
+
+    public const string GroupCallType = "chat.group-call";
+
+    /// <summary>Tells the other members of a group or channel that <paramref name="from"/> started a call (T7). The call itself runs on the media server.</summary>
+    public Task GroupCallAsync(Conversation chat, string from, object notice) =>
+        SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), GroupCallType, notice, null, CancellationToken.None);
+
+    public const string TypingType = "chat.typing";
+    public const string PeerReadType = "chat.peer-read";
+
+    /// <summary>Tells the other members of a (not external) chat that <paramref name="userId"/> is typing. Never stored.</summary>
+    public Task TypingAsync(Conversation chat, string userId) =>
+        chat.Kind == ConversationKind.External ? Task.CompletedTask
+            : SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != userId), TypingType, new { conversationId = chat.Id, userId }, null, CancellationToken.None);
+
+    /// <summary>Tells the other members of a direct chat how far <paramref name="userId"/> has read (the "seen" mark).</summary>
+    public Task PeerReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
+        chat.Kind != ConversationKind.Direct ? Task.CompletedTask
+            : SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != userId), PeerReadType, new { conversationId = chat.Id, userId, seq }, null, ct);
+
+    public Task InvitationAsync(string userId, CancellationToken ct) =>
+        SendAsync([userId], InvitationType, new { }, null, ct);
 
     public Task ReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
         SendAsync([userId], ReadType, new { conversationId = chat.Id, seq }, null, ct);

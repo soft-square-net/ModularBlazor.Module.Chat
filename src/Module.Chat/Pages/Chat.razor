@@ -4,7 +4,9 @@
 @inject AuthenticationStateProvider Auth
 @inject ILiveChannel Live
 @inject IModuleDialogs Dialogs
+@inject Microsoft.JSInterop.IJSRuntime JS
 @using System.Net.Http.Json
+@using Microsoft.JSInterop
 
 @*
   Chat, T1 and T2: the caller's conversations (direct chats and private groups) with unread counts, the messages of the open
@@ -25,6 +27,52 @@
       <p class="mud-typography mud-typography-body1 mn-muted">@L["Talk to people in your organisation. Reading needs chat.read, writing chat.send, groups chat.manage."]</p>
     </div>
   </header>
+
+  @if (_call is { } call)
+  {
+    <section class="ch-call" aria-live="polite" aria-label="@L["Call"]">
+      <div class="ch-call-head"><strong dir="auto">@CallPeerName(call)</strong> <span class="mn-muted">@CallPhaseText(call)</span></div>
+      <div class="ch-call-videos" hidden="@(call.Media != Video)">
+        <video id="ch-call-remote" class="ch-call-remote" autoplay playsinline></video>
+        <video id="ch-call-local" class="ch-call-local" autoplay playsinline muted></video>
+      </div>
+      <div class="ch-call-actions">
+        @if (call.Phase == "incoming")
+        {
+          <button type="button" class="mud-button-root mud-button-filled mud-button-success mud-button-small" @onclick="AcceptCallAsync">@L["Accept"]</button>
+          <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="DeclineCallAsync">@L["Decline"]</button>
+        }
+        else
+        {
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!call.Mic)" @onclick='() => ToggleAsync("audio")'>@(call.Mic ? L["Mute"] : L["Unmute"])</button>
+          @if (call.Media == Video) { <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!call.Cam)" @onclick='() => ToggleAsync("video")'>@(call.Cam ? L["Camera off"] : L["Camera on"])</button> }
+          <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="HangUpAsync">@L["Hang up"]</button>
+        }
+      </div>
+    </section>
+  }
+  @if (_ringing is { } ringing && _room is null && _call is null)
+  {
+    <section class="ch-call ch-ringing" role="alert">
+      <strong dir="auto">@ringing.Name</strong>
+      <span>@(ringing.Media == Video ? L["started a video call in"].Value : L["started an audio call in"].Value) <span dir="auto">@ringing.Title</span></span>
+      <button type="button" class="mud-button-root mud-button-filled mud-button-success mud-button-small" @onclick="JoinRingingAsync">@L["Join"]</button>
+      <button type="button" class="mud-button-root mud-button-outlined mud-button-small" @onclick="IgnoreRinging">@L["Ignore"]</button>
+    </section>
+  }
+  @if (_room is { } room)
+  {
+    <section class="ch-call" aria-live="polite" aria-label="@L["Group call"]">
+      <div class="ch-call-head"><strong dir="auto">@RoomTitle(room)</strong> <span class="mn-muted">@(room.Active ? string.Format(L["In call, {0} here"].Value, room.Count) : L["Connecting…"].Value)</span></div>
+      <div id="ch-room-grid" class="ch-room-grid"></div>
+      <div class="ch-call-actions">
+        <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!room.Mic)" @onclick='() => ToggleRoomAsync("audio")'>@(room.Mic ? L["Mute"] : L["Unmute"])</button>
+        @if (room.Media == Video) { <button type="button" class="mud-button-root mud-button-outlined mud-button-small" aria-pressed="@(!room.Cam)" @onclick='() => ToggleRoomAsync("video")'>@(room.Cam ? L["Camera off"] : L["Camera on"])</button> }
+        <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="LeaveRoomAsync">@L["Leave call"]</button>
+      </div>
+    </section>
+  }
+  @if (_callNote is not null) { <p class="mud-typography mud-typography-body2 mn-muted" role="status">@_callNote</p> }
 
   @if (Error is not null)
   {
@@ -85,11 +133,144 @@
       }
 
       <div class="ch-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected="@(!_showChannels)" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "" : "ch-active")" @onclick="() => _showChannels = false">@L["Chats"]</button>
+        <button type="button" role="tab" aria-selected="@(!_showChannels && !_showExternal)" class="mud-button-root mud-button-text mud-button-small @(_showChannels || _showExternal ? "" : "ch-active")" @onclick="() => { _showChannels = false; _showExternal = false; _showData = false; _showMod = false; }">@L["Chats"]</button>
         <button type="button" role="tab" aria-selected="@_showChannels" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "ch-active" : "")" @onclick="ShowChannelsAsync">@L["Channels"]</button>
+        <button type="button" role="tab" aria-selected="@_showExternal" class="mud-button-root mud-button-text mud-button-small @(_showExternal ? "ch-active" : "")" @onclick="ShowExternalAsync">@L["Other organisations"]</button>
+        <button type="button" role="tab" aria-selected="@_showData" class="mud-button-root mud-button-text mud-button-small @(_showData ? "ch-active" : "")" @onclick="() => { _showData = true; _showChannels = false; _showExternal = false; _showMod = false; _eraseDone = null; }">@L["My data"]</button>
+        @if (_canModerate)
+        {
+          <button type="button" role="tab" aria-selected="@_showMod" class="mud-button-root mud-button-text mud-button-small @(_showMod ? "ch-active" : "")" @onclick="ShowModerationAsync">@L["Moderation"]</button>
+        }
       </div>
 
-      @if (_showChannels)
+      @if (_showData)
+      {
+        <div class="ch-data">
+          <p class="mn-muted">@L["Your messages are kept by your organisation. You can download the ones you wrote, or erase them."]</p>
+          <button type="button" class="mud-button-root mud-button-outlined mud-button-primary mud-button-small" @onclick="ExportAsync" disabled="@Busy">@L["Download my messages"]</button>
+          <hr />
+          <p class="mn-muted">@L["Erasing removes the text of everything you wrote, here and in chats with other organisations. A tombstone stays in the chat. Chats under a legal hold are erased when the hold ends."]</p>
+          <label><input type="checkbox" @bind="_eraseConfirm" /> @L["I understand this cannot be undone."]</label>
+          <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="EraseAsync" disabled="@(Busy || !_eraseConfirm)">@L["Erase my messages"]</button>
+          @if (_eraseDone is not null) { <p role="status">@_eraseDone</p> }
+        </div>
+      }
+      else if (_showMod)
+      {
+        <div class="ch-mod">
+          <label class="mud-input-label" for="ch-modreason">@L["Reason (needed to read a chat or place a hold)"]</label>
+          <input id="ch-modreason" class="mud-input-slot" dir="auto" maxlength="500" @bind="_modReason" />
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Reports"]</h3>
+          <ul class="ch-list">
+            @foreach (var report in _reports)
+            {
+              <li class="ch-report">
+                <span class="ch-name" dir="auto">@ReasonText(report.Reason) · @report.SenderName</span>
+                <span class="ch-preview" dir="auto">@report.TextCopy</span>
+                <span class="mn-muted" dir="auto">@L["Reported by"] @report.ReporterName@(string.IsNullOrEmpty(report.Note) ? "" : ": " + report.Note)</span>
+                @if (report.Status == "open")
+                {
+                  <span class="ch-actions">
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => ResolveAsync(report, "dismiss")'>@L["Dismiss"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick='() => ResolveAsync(report, "remove")'>@L["Remove message"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReadContextAsync(report)">@L["Read around it"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => HoldAsync("conversation", report.ConversationId.ToString())'>@L["Hold chat"]</button>
+                    <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick='() => HoldAsync("user", report.SenderId)'>@L["Hold sender"]</button>
+                  </span>
+                }
+                else { <span class="mn-muted">@(report.Status == "removed" ? L["Removed"] : L["Dismissed"])</span> }
+                @if (_contextOf == report.Id)
+                {
+                  <ol class="ch-context">
+                    @foreach (var m in _context) { <li dir="auto" class="@(m.Seq == report.Seq ? "ch-active" : "")">@(m.Deleted ? L["This message was deleted."].Value : m.Text)</li> }
+                  </ol>
+                }
+              </li>
+            }
+            @if (_reports.Count == 0) { <li class="mn-muted ch-empty">@L["No reports."]</li> }
+          </ul>
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Legal holds"]</h3>
+          <ul class="ch-list">
+            @foreach (var hold in _holds)
+            {
+              <li>
+                <span class="ch-name" dir="auto">@(hold.Scope == "user" ? L["Person"] : L["Chat"]): @hold.TargetName</span>
+                <span class="mn-muted" dir="auto">@hold.Reason</span>
+                @if (hold.Active) { <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReleaseAsync(hold)">@L["Release"]</button> }
+                else { <span class="mn-muted">@L["Released"]</span> }
+              </li>
+            }
+            @if (_holds.Count == 0) { <li class="mn-muted ch-empty">@L["No holds."]</li> }
+          </ul>
+          <h3 class="mud-typography mud-typography-subtitle1">@L["Audit log"]</h3>
+          <ul class="ch-list">
+            @foreach (var entry in _audit)
+            {
+              <li><span class="ch-name" dir="auto">@entry.Action · @entry.ActorName</span><span class="mn-muted" dir="auto">@entry.Target @entry.Reason · @entry.At.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span></li>
+            }
+          </ul>
+        </div>
+      }
+      else if (_showExternal)
+      {
+        @if (_profile is { ExternalEnabled: false })
+        {
+          <p class="mn-muted">@L["Chats with other organisations are switched off for your organisation."]</p>
+        }
+        else if (_profile is not null)
+        {
+          <form class="ch-group" @onsubmit="SaveProfileAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label" for="ch-handle">@L["Your handle"]</label>
+            <input id="ch-handle" class="mud-input-slot" dir="ltr" maxlength="30" @bind="_handle" placeholder="@L["letters, digits, dot, dash"]" />
+            <label class="ch-check"><input type="checkbox" @bind="_discoverable" /> @L["People in other organisations can find me by this handle"]</label>
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Save"]</button>
+          </form>
+          <form class="ch-group" @onsubmit="InviteAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label" for="ch-invitehandle">@L["Invite someone by handle"]</label>
+            <input id="ch-invitehandle" class="mud-input-slot" dir="ltr" maxlength="31" @bind="_inviteHandle" required />
+            <input class="mud-input-slot" dir="auto" maxlength="200" @bind="_inviteNote" placeholder="@L["A short note (no links)"]" aria-label="@L["A short note (no links)"]" />
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Send invitation"]</button>
+          </form>
+        }
+        @if (_policy is not null)
+        {
+          <form class="ch-group" @onsubmit="SavePolicyAsync" @onsubmit:preventDefault>
+            <label class="mud-input-label">@L["Rule for your organisation"]</label>
+            <label class="ch-check"><input type="checkbox" @bind="_policyEnabled" /> @L["Allow chats with other organisations"]</label>
+            <label class="ch-check"><input type="checkbox" @bind="_policyCalls" /> @L["Allow audio and video calls with other organisations (through a relay server)"]</label>
+            <select class="mud-input-slot" aria-label="@L["Which organisations"]" @bind="_policyMode">
+              <option value="open">@L["Any organisation"]</option>
+              <option value="allowlist">@L["Only the organisations listed"]</option>
+              <option value="denylist">@L["All except the organisations listed"]</option>
+            </select>
+            <input class="mud-input-slot" dir="ltr" maxlength="400" @bind="_policyTenants" placeholder="@L["tenant ids, comma separated"]" aria-label="@L["tenant ids, comma separated"]" />
+            <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Save"]</button>
+          </form>
+        }
+        <ul class="ch-list">
+          @foreach (var invitation in _invitations)
+          {
+            <li class="ch-invite">
+              @if (invitation.Direction == "incoming")
+              {
+                <span class="ch-name" dir="auto">@invitation.OtherName</span>
+                @if (!string.IsNullOrEmpty(invitation.Note)) { <span class="ch-preview mn-muted" dir="auto">@invitation.Note</span> }
+                <span class="ch-actions">
+                  <button type="button" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Accept)">@L["Accept"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Decline)">@L["Decline"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" disabled="@Busy" @onclick="() => AnswerAsync(invitation.Id, Block)">@L["Block"]</button>
+                </span>
+              }
+              else
+              {
+                <span class="mn-muted">@L["Invitation sent, waiting"]@(string.IsNullOrEmpty(invitation.Note) ? "" : " · " + invitation.Note)</span>
+              }
+            </li>
+          }
+          @if (_invitations.Count == 0) { <li class="mn-muted ch-empty">@L["No invitations."]</li> }
+        </ul>
+      }
+      else if (_showChannels)
       {
         <form class="ch-group" @onsubmit="CreateChannelAsync" @onsubmit:preventDefault>
           <label class="mud-input-label" for="ch-newchannel">@L["New channel"]</label>
@@ -111,12 +292,22 @@
       }
       else
       {
+      @if (_notices.Count > 0)
+      {
+        <ul class="ch-list ch-notices" aria-label="@L["Waiting for you"]">
+          @foreach (var notice in _notices.Where(n => _chats.Any(c => c.Id == n.ConversationId)))
+          {
+            var noticed = _chats.First(c => c.Id == notice.ConversationId);
+            <li><button type="button" class="ch-row ch-notice" @onclick="() => OpenAsync(noticed.Id)"><span class="ch-name" dir="auto">@TitleOf(noticed)</span><span class="mn-muted">@L["Waiting for you"] · @notice.Unread</span></button></li>
+          }
+        </ul>
+      }
       <ul class="ch-list">
         @foreach (var chat in _chats)
         {
           <li>
             <button type="button" class="ch-row @(chat.Id == _current?.Id ? "ch-active" : "")" @onclick="() => OpenAsync(chat.Id)">
-              <span class="ch-name" dir="auto">@TitleOf(chat)</span>
+              <span class="ch-name" dir="auto">@(chat.Kind == "external" ? "\u2197 " : "")@TitleOf(chat)@if (IsOnline(chat)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</span>
               @if (chat.Unread > 0) { <span class="ch-badge" aria-label="@L["Unread"]">@chat.Unread</span> }
               <span class="ch-preview mn-muted" dir="auto">@chat.LastMessagePreview</span>
             </button>
@@ -135,12 +326,34 @@
       else
       {
         <div class="ch-titlebar">
-          <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)</h2>
-          @if (_current.Kind != "direct")
+          <h2 class="mud-typography mud-typography-h6 ch-title" dir="auto">@(_current.Kind == "channel" ? "# " : "")@TitleOf(_current)@if (IsOnline(_current)) { <span class="ch-online" title="@L["Online"]" aria-label="@L["Online"]"></span> }</h2>
+          @if (_current.Kind is "direct" or "external")
           {
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Audio call"]" title="@L["Audio call"]" @onclick='() => StartCallAsync(Audio)' disabled="@(Busy || _call is not null || _room is not null)">&#128222;</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Video call"]" title="@L["Video call"]" @onclick='() => StartCallAsync(Video)' disabled="@(Busy || _call is not null || _room is not null)">&#127909;</button>
+          }
+          @if (_current.Kind is "group" or "channel")
+          {
+            @if (_groupCalls)
+            {
+              <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group audio call"]" title="@L["Group audio call"]" @onclick='() => StartRoomAsync(Audio, true)' disabled="@(Busy || _call is not null || _room is not null)">&#128222;</button>
+              <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group video call"]" title="@L["Group video call"]" @onclick='() => StartRoomAsync(Video, true)' disabled="@(Busy || _call is not null || _room is not null)">&#127909;</button>
+            }
             <button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small" @onclick="LeaveAsync" disabled="@Busy">@L["Leave"]</button>
           }
         </div>
+        @if (_groupCalls && _history.Count > 0)
+        {
+          <details class="ch-calls">
+            <summary>@string.Format(L["Calls ({0})"].Value, _history.Count)</summary>
+            <ul>
+              @foreach (var past in _history)
+              {
+                <li><span dir="auto">@(past.StartedByName ?? "—")</span> · @past.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm") · @(past.EndedAt is { } end ? string.Format(L["{0} min"].Value, Math.Max(1, (int)(end - past.StartedAt).TotalMinutes)) : L["running"].Value) · @string.Format(L["{0} people"].Value, past.Peak)</li>
+              }
+            </ul>
+          </details>
+        }
         @if (_hasMore)
         {
           <button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small" @onclick="LoadOlderAsync" disabled="@Busy">@L["Older messages"]</button>
@@ -150,7 +363,7 @@
           {
             var mine = message.SenderId == _me;
             <li class="ch-message @(mine ? "ch-mine" : "ch-theirs")">
-              @if (!mine && _current.Kind == "group") { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
+              @if (!mine && (_current.Kind is "group" or "channel")) { <span class="ch-from" dir="auto">@NameOf(message.SenderId)</span> }
               @if (message.Deleted)
               {
                 <span class="ch-text ch-deleted">@L["This message was deleted."]</span>
@@ -166,6 +379,22 @@
               else
               {
                 <span class="ch-text" dir="auto">@message.Text</span>
+              }
+              @if (mine && !message.Deleted && _current.Kind == "direct" && message.Seq <= (_current.PeerLastReadSeq ?? 0)) { <span class="ch-seen" title="@L["Seen"]" aria-label="@L["Seen"]">&#10003;&#10003;</span> }
+              @if (!mine && !message.Deleted && _reporting != message.Seq)
+              {
+                <button type="button" class="mud-button-root mud-button-text mud-button-small ch-report-btn" @onclick="() => StartReport(message.Seq)">@L["Report"]</button>
+              }
+              @if (_reporting == message.Seq)
+              {
+                <form class="ch-compose" @onsubmit="ReportAsync" @onsubmit:preventDefault>
+                  <select class="mud-input-slot" aria-label="@L["Reason"]" @bind="_reportReason">
+                    @foreach (var reason in ReportReasonKeys) { <option value="@reason">@ReasonText(reason)</option> }
+                  </select>
+                  <input class="mud-input-slot" dir="auto" maxlength="500" placeholder="@L["Note (optional)"]" aria-label="@L["Note (optional)"]" @bind="_reportNote" />
+                  <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-small" disabled="@Busy">@L["Send report"]</button>
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => _reporting = null">@L["Cancel"]</button>
+                </form>
               }
               @if (!message.Deleted && message.Attachments.Count > 0)
               {
@@ -187,6 +416,7 @@
             </li>
           }
         </ol>
+        @if (TypingNames() is { Length: > 0 } typing) { <p class="ch-typing mn-muted" role="status" dir="auto">@typing @L["is typing…"]</p> }
         <form class="ch-compose" @onsubmit="SendAsync" @onsubmit:preventDefault>
           @if (_current.Members.Count > 2)
           {
@@ -198,9 +428,12 @@
               }
             </select>
           }
-          <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Attach files"]" @onclick="AttachAsync" disabled="@(Busy || !Dialogs.IsAvailable("Module.Storage/pick-files"))">&#128206;</button>
+          @if (_current.Kind != "external")
+          {
+          <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Attach files"]" title="@(Dialogs.IsAvailable("Module.Storage/pick-files") ? L["Attach files"] : L["Files are not available: the Storage module is not installed."])" @onclick="AttachAsync" disabled="@(Busy || !Dialogs.IsAvailable("Module.Storage/pick-files"))">&#128206;</button>
+          }
           <textarea class="mud-input-slot ch-input" dir="auto" rows="2" maxlength="2000" placeholder="@L["Write a message"]" aria-label="@L["Write a message"]"
-                    @bind="_draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
+                    @bind="Draft" @bind:event="oninput" @onkeydown="OnKeyAsync"></textarea>
           <button type="submit" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" disabled="@(Busy || (string.IsNullOrWhiteSpace(_draft) && _draftFiles.Count == 0))">@L["Send"]</button>
         </form>
         @if (_draftFiles.Count > 0)
@@ -225,11 +458,33 @@
   private List<MessageDto> _messages = [];
   private bool _hasMore, _loaded, _disposed;
   private string? _me;
-  private string _query = "", _draft = "", _groupTitle = "";
+  private string _query = "", _groupTitle = "";
   private List<PersonDto>? _people;
   private readonly HashSet<string> _picked = [];
   private IAsyncDisposable? _subscription;
-  private bool _showChannels;
+  private const string Accept = "accept", Decline = "decline", Block = "block";
+  private bool _showChannels, _showExternal, _showData, _showMod, _canModerate, _eraseConfirm;
+  private string? _eraseDone;
+  private const string Spam = "spam";
+  private static readonly string[] ReportReasonKeys = ["spam", "abuse", "harassment", "illegal", "other"];
+  private long? _reporting;
+  private string _reportReason = Spam, _reportNote = "", _modReason = "";
+  private List<ReportDto> _reports = [];
+  private List<HoldDto> _holds = [];
+  private List<AuditDto> _audit = [];
+  private List<MessageDto> _context = [];
+  private int? _contextOf;
+  private HashSet<string> _online = [];
+  private List<NoticeDto> _notices = [];
+  private readonly Dictionary<string, DateTimeOffset> _typingUntil = []; // "conversation:user" -> until when
+  private DateTimeOffset _lastTypingSent;
+  private System.Threading.Timer? _beat;
+  private string _draftText = "";
+  private ChatProfileDto? _profile;
+  private ExternalPolicyDto? _policy;
+  private List<InvitationDto> _invitations = [];
+  private string _handle = "", _inviteHandle = "", _inviteNote = "", _policyMode = "open", _policyTenants = "";
+  private bool _discoverable, _policyEnabled, _policyCalls;
   private readonly List<MessageAttachment> _draftFiles = [];
   private List<ChannelDto> _channels = [];
   private string _channelTitle = "", _messageQuery = "";
@@ -238,6 +493,377 @@
   private string _editText = "";
   private readonly Dictionary<string, string> _mentions = []; // user id -> the name inserted in the draft
 
+  // ---- reporting, my data, moderation (T6)
+  private string ReasonText(string reason) => reason switch
+  {
+    "spam" => L["Spam"].Value,
+    "abuse" => L["Abuse"].Value,
+    "harassment" => L["Harassment"].Value,
+    "illegal" => L["Illegal content"].Value,
+    _ => L["Other"].Value
+  };
+
+  private void StartReport(long seq) { _reporting = seq; _reportReason = Spam; _reportNote = ""; }
+
+  private async Task ReportAsync()
+  {
+    if (_current is null || _reporting is not { } seq) return;
+    if (await RunAsync(() => Api.ReportMessageAsync(_current.Id, seq, new ReportRequest { Reason = _reportReason, Note = _reportNote }), toast: false))
+    {
+      _reporting = null;
+      _callNote = L["Thank you. The moderators will look at the report."].Value;
+    }
+  }
+
+  private async Task ExportAsync()
+  {
+    await RunAsync(async () =>
+    {
+      var data = await Api.ExportMyDataAsync();
+      var json = System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+      await JS.InvokeVoidAsync("chatDownload", "my-chat-messages.json", json);
+    });
+  }
+
+  private async Task EraseAsync()
+  {
+    await RunAsync(async () =>
+    {
+      var result = await Api.EraseMyMessagesAsync();
+      _eraseDone = result.Pending ? L["Some of your messages are under a legal hold; they will be erased when it ends."].Value : L["Your messages were erased."].Value;
+      _eraseConfirm = false;
+      await LoadChatsAsync();
+      if (_current is not null) await ReloadMessagesAsync();
+    });
+  }
+
+  private async Task ShowModerationAsync()
+  {
+    _showMod = true;
+    _showData = false;
+    _showChannels = false;
+    _showExternal = false;
+    await RunAsync(LoadModerationAsync);
+  }
+
+  private async Task LoadModerationAsync()
+  {
+    _reports = [.. await Api.ListReportsAsync(null, 50)];
+    _holds = [.. await Api.ListHoldsAsync()];
+    _audit = [.. await Api.ListAuditAsync(50)];
+  }
+
+  private async Task ResolveAsync(ReportDto report, string action) =>
+    await RunAsync(() => Api.ResolveReportAsync(report.Id, new ResolveRequest { Action = action, Note = _modReason }), LoadModerationAsync);
+
+  private async Task ReadContextAsync(ReportDto report)
+  {
+    if (string.IsNullOrWhiteSpace(_modReason)) { Error = L["Say why you need to read the conversation."].Value; return; }
+    await RunAsync(async () => { _context = [.. await Api.ReadReportContextAsync(report.Id, new ContextRequest { Reason = _modReason })]; _contextOf = report.Id; _audit = [.. await Api.ListAuditAsync(50)]; });
+  }
+
+  private async Task HoldAsync(string scope, string target)
+  {
+    if (string.IsNullOrWhiteSpace(_modReason)) { Error = L["A hold needs a reason."].Value; return; }
+    await RunAsync(() => Api.CreateHoldAsync(new HoldRequest { Scope = scope, Target = target, Reason = _modReason }), LoadModerationAsync);
+  }
+
+  private async Task ReleaseAsync(HoldDto hold) => await RunAsync(() => Api.ReleaseHoldAsync(hold.Id), LoadModerationAsync);
+
+  // ---- calls (T5a): one call at a time between two people of a direct chat; the page signals through the API, call.js owns the browser objects.
+  private const string Audio = "audio", Video = "video";
+  private sealed class CallState
+  {
+    public required string Id { get; init; }
+    public required int ChatId { get; init; }
+    public required string Peer { get; init; }
+    public required string Media { get; init; }
+    public bool Outgoing { get; init; }
+    public string Phase { get; set; } = "calling"; // calling | incoming | connecting | active
+    public bool Mic { get; set; } = true;
+    public bool Cam { get; set; } = true;
+  }
+  private CallState? _call;
+  private string? _callNote;
+  private IDisposable? _self;
+  private CancellationTokenSource? _ring;
+
+  private bool IsExternalCall(CallState call) => _chats.FirstOrDefault(c => c.Id == call.ChatId)?.Kind == "external";
+
+  private string CallPeerName(CallState call) =>
+    _chats.FirstOrDefault(c => c.Id == call.ChatId) is { Kind: "external" } outside ? TitleOf(outside) :
+    _chats.FirstOrDefault(c => c.Id == call.ChatId)?.Members.FirstOrDefault(m => m.UserId == call.Peer)?.DisplayName ?? call.Peer;
+
+  private string CallPhaseText(CallState call) => call.Phase switch
+  {
+    "incoming" => call.Media == Video ? L["Incoming video call"].Value : L["Incoming audio call"].Value,
+    "calling" => L["Calling…"].Value,
+    "connecting" => L["Connecting…"].Value,
+    _ => L["In call"].Value
+  };
+
+  private Task SignalAsync(CallState call, string type, string? media = null, string? payload = null) =>
+    Api.CallSignalAsync(new CallSignalRequest { ConversationId = call.ChatId, CallId = call.Id, Type = type, Media = media, Payload = payload });
+
+  private async Task StartCallAsync(string media)
+  {
+    if (_current is not { Kind: "direct" or "external" } chat || _call is not null) return;
+    var peer = chat.Kind == "external" ? "external" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.UserId;
+    if (peer is null) return;
+    _callNote = null;
+    _call = new CallState { Id = Guid.NewGuid().ToString("N"), ChatId = chat.Id, Peer = peer, Media = media, Outgoing = true };
+    if (!await PrepareCallAsync()) return;
+    try { await SignalAsync(_call, "ring", media); }
+    catch (Exception) when (!_disposed) { await EndCallAsync(L["The call could not be placed."].Value, signal: false); return; }
+    _ring = new CancellationTokenSource();
+    var token = _ring.Token;
+    var seconds = _ringSeconds;
+    _ = Task.Delay(TimeSpan.FromSeconds(seconds), token).ContinueWith(async t =>
+    {
+      if (!t.IsCanceled && _call is { Phase: "calling" }) await InvokeAsync(async () => { await EndCallAsync(L["No answer."].Value, signal: true, type: "hangup"); StateHasChanged(); });
+    }, TaskScheduler.Default);
+  }
+
+  private int _ringSeconds = 45;
+
+  /// <summary>Gets the ICE servers, then the microphone (and camera) and the connection. False (and the call ended with a note) when it cannot.</summary>
+  private async Task<bool> PrepareCallAsync()
+  {
+    _self ??= DotNetObjectReference.Create(this);
+    try
+    {
+      var ice = await Api.GetIceAsync(_call is { } c && IsExternalCall(c));
+      _ringSeconds = ice.RingSeconds > 0 ? ice.RingSeconds : 45;
+      var servers = ice.Servers.Select(s => new { urls = s.Urls, username = s.Username, credential = s.Credential }).ToArray();
+      await InvokeAsync(StateHasChanged);
+      await Task.Delay(30); // let the <video> elements render before call.js attaches the streams
+      var error = await JS.InvokeAsync<string>("chatCall.open", _self, servers, _call?.Media == Video, ice.RelayOnly);
+      if (error.Length == 0) return true;
+      await EndCallAsync(error switch
+      {
+        "denied" => L["The microphone or camera is blocked in this browser."].Value,
+        "nodevice" => L["No microphone or camera was found."].Value,
+        _ => L["This browser cannot make calls."].Value
+      }, signal: _call is { Outgoing: false }, type: "decline");
+    }
+    catch (Exception) when (!_disposed)
+    {
+      await EndCallAsync(L["Calls are not available."].Value, signal: false);
+    }
+    return false;
+  }
+
+  private async Task OnCallSignalAsync(LiveCall signal)
+  {
+    if (signal.Type == "ring")
+    {
+      if (_call is not null || _room is not null)
+      {
+        try { await Api.CallSignalAsync(new CallSignalRequest { ConversationId = signal.ConversationId, CallId = signal.CallId, Type = "busy" }); } catch (Exception) { }
+        return;
+      }
+      _callNote = null;
+      _call = new CallState { Id = signal.CallId, ChatId = signal.ConversationId, Peer = signal.From, Media = signal.Media == Video ? Video : Audio, Phase = "incoming" };
+      return;
+    }
+    if (_call is not { } call || call.Id != signal.CallId) return;
+    try
+    {
+      switch (signal.Type)
+      {
+        case "accept" when call.Outgoing && call.Phase == "calling":
+          _ring?.Cancel();
+          call.Phase = "connecting";
+          await SignalAsync(call, "offer", payload: await JS.InvokeAsync<string>("chatCall.offer"));
+          break;
+        case "offer" when !call.Outgoing && signal.Payload is not null:
+          await SignalAsync(call, "answer", payload: await JS.InvokeAsync<string>("chatCall.answer", signal.Payload));
+          break;
+        case "answer" when signal.Payload is not null:
+          await JS.InvokeVoidAsync("chatCall.setAnswer", signal.Payload);
+          break;
+        case "candidate" when signal.Payload is not null:
+          await JS.InvokeVoidAsync("chatCall.candidate", signal.Payload);
+          break;
+        case "decline": await EndCallAsync(L["The call was declined."].Value, signal: false); break;
+        case "busy": await EndCallAsync(L["The other person is in another call."].Value, signal: false); break;
+        case "hangup": await EndCallAsync(call.Phase == "incoming" ? L["Missed call."].Value : L["The call ended."].Value, signal: false); break;
+      }
+    }
+    catch (Exception) when (!_disposed)
+    {
+      await EndCallAsync(L["The call failed."].Value, signal: true, type: "hangup");
+    }
+  }
+
+  private async Task AcceptCallAsync()
+  {
+    if (_call is not { Phase: "incoming" } call) return;
+    call.Phase = "connecting";
+    if (!await PrepareCallAsync()) return;
+    try { await SignalAsync(call, "accept"); }
+    catch (Exception) when (!_disposed) { await EndCallAsync(L["The call failed."].Value, signal: false); }
+  }
+
+  private Task DeclineCallAsync() => EndCallAsync(null, signal: true, type: "decline");
+
+  private Task HangUpAsync() => EndCallAsync(null, signal: true, type: "hangup");
+
+  private async Task ToggleAsync(string kind)
+  {
+    if (_call is not { } call) return;
+    var on = await JS.InvokeAsync<bool>("chatCall.toggle", kind);
+    if (kind == "audio") call.Mic = on; else call.Cam = on;
+  }
+
+  private async Task EndCallAsync(string? note, bool signal, string type = "hangup")
+  {
+    var call = _call;
+    _call = null;
+    _ring?.Cancel();
+    _callNote = note;
+    if (call is null) return;
+    if (signal) { try { await SignalAsync(call, type); } catch (Exception) { /* the other side times out */ } }
+    try { await JS.InvokeVoidAsync("chatCall.close"); } catch (Exception) { /* page leaving */ }
+  }
+
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnCallIce(string candidate)
+  {
+    if (_call is not { } call) return;
+    try { await SignalAsync(call, "candidate", payload: candidate); } catch (Exception) { /* a lost candidate: others still connect */ }
+  }
+
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnCallState(string state)
+  {
+    if (_call is not { } call) return;
+    if (state == "connected") call.Phase = "active";
+    else if (state == "failed") await EndCallAsync(L["The call could not connect."].Value, signal: true, type: "hangup");
+    await InvokeAsync(StateHasChanged);
+  }
+
+  // ---------------------------------------------------------------- group calls (T7)
+
+  private sealed class RoomState
+  {
+    public required int ChatId { get; init; }
+    public required string Media { get; init; }
+    public bool Active { get; set; }
+    public int Count { get; set; } = 1;
+    public bool Mic { get; set; } = true;
+    public bool Cam { get; set; } = true;
+  }
+
+  private sealed record LiveGroupCall(int ConversationId, string From, string Name, string? Media, string? Title);
+
+  private RoomState? _room;
+  private LiveGroupCall? _ringing;
+  private bool _groupCalls;
+  private IReadOnlyList<CallDto> _history = [];
+
+  private string RoomTitle(RoomState room) => _chats.FirstOrDefault(c => c.Id == room.ChatId) is { } chat ? TitleOf(chat) : L["Group call"].Value;
+
+  private async Task LoadCallConfigAsync()
+  {
+    try { _groupCalls = (await Api.GetCallConfigAsync()).GroupCalls; }
+    catch (ChatApiException) { _groupCalls = false; }
+  }
+
+  private async Task LoadHistoryAsync()
+  {
+    _history = [];
+    if (!_groupCalls || _current is not { Kind: "group" or "channel" } chat) return;
+    try { _history = [.. await Api.ListCallsAsync(chat.Id)]; }
+    catch (ChatApiException) { /* history is a nicety */ }
+  }
+
+  /// <summary>Joins (or, with <paramref name="ring"/>, starts) the group call of the open chat, or of the chat the notice came from.</summary>
+  private async Task StartRoomAsync(string media, bool ring, int? chatId = null)
+  {
+    var id = chatId ?? _current?.Id;
+    if (id is null || _room is not null || _call is not null) return;
+    _callNote = null;
+    _ringing = null;
+    _room = new RoomState { ChatId = id.Value, Media = media };
+    _self ??= DotNetObjectReference.Create(this);
+    try
+    {
+      var room = await Api.JoinRoomAsync(new JoinRoomRequest { ConversationId = id.Value, Media = media, Ring = ring });
+      await InvokeAsync(StateHasChanged);
+      await Task.Delay(30); // let the grid render before call.js fills it
+      var error = await JS.InvokeAsync<string>("chatRoom.join", _self, room.Url, room.Token, media == Video);
+      if (error.Length == 0) { if (_room is { } r) r.Active = true; return; }
+      await EndRoomAsync(error switch
+      {
+        "denied" => L["The microphone or camera is blocked in this browser."].Value,
+        "nodevice" => L["No microphone or camera was found."].Value,
+        "connect" => L["The call server could not be reached."].Value,
+        _ => L["This browser cannot make calls."].Value
+      });
+    }
+    catch (ChatApiException ex) when (!_disposed)
+    {
+      await EndRoomAsync(Describe(ex));
+    }
+    catch (Exception) when (!_disposed)
+    {
+      await EndRoomAsync(L["Calls are not available."].Value);
+    }
+  }
+
+  private Task JoinRingingAsync() => _ringing is { } ringing ? StartRoomAsync(ringing.Media == Video ? Video : Audio, false, ringing.ConversationId) : Task.CompletedTask;
+
+  private void IgnoreRinging() => _ringing = null;
+
+  private Task LeaveRoomAsync() => EndRoomAsync(null);
+
+  private async Task EndRoomAsync(string? note)
+  {
+    var room = _room;
+    _room = null;
+    _callNote = note;
+    try { await JS.InvokeVoidAsync("chatRoom.leave"); } catch (Exception) { /* page leaving */ }
+    if (room is not null && _current?.Id == room.ChatId) { await LoadHistoryAsync(); }
+  }
+
+  private async Task ToggleRoomAsync(string kind)
+  {
+    if (_room is not { } room) return;
+    var on = await JS.InvokeAsync<bool>("chatRoom.toggle", kind);
+    if (kind == "audio") room.Mic = on; else room.Cam = on;
+  }
+
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnRoomCount(int count)
+  {
+    if (_room is { } room) { room.Count = Math.Max(1, count); await InvokeAsync(StateHasChanged); }
+  }
+
+  /// <summary>The media server dropped us (the connection is gone for good).</summary>
+  [Microsoft.JSInterop.JSInvokable]
+  public async Task OnRoomEnded()
+  {
+    if (_room is null) return;
+    _room = null;
+    _callNote = L["The call ended."].Value;
+    await InvokeAsync(async () => { await LoadHistoryAsync(); StateHasChanged(); });
+  }
+
+  private CancellationTokenSource? _ringingExpiry;
+
+  private void ShowRinging(LiveGroupCall call)
+  {
+    if (_room is not null || _call is not null) return;
+    _ringing = call;
+    _ringingExpiry?.Cancel();
+    _ringingExpiry = new CancellationTokenSource();
+    _ = Task.Delay(TimeSpan.FromSeconds(60), _ringingExpiry.Token).ContinueWith(async t =>
+    {
+      if (!t.IsCanceled && _ringing == call) await InvokeAsync(() => { _ringing = null; StateHasChanged(); });
+    }, TaskScheduler.Default);
+  }
+
   private bool IsOwner => _current?.Members.FirstOrDefault(m => m.UserId == _me)?.Role == "owner";
 
   protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -245,12 +871,20 @@
     if (!firstRender) return;
     _me = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
     await RunAsync(LoadChatsAsync);
+    await LoadCallConfigAsync();
+    try { await Api.ListReportsAsync("open", 1); _canModerate = true; }
+    catch (ChatApiException) { _canModerate = false; } // 403: no chat.audit, no Moderation tab
     _loaded = true;
     await SubscribeAsync();
+    _beat = new System.Threading.Timer(_ => _ = BeatAsync(), null, TimeSpan.Zero, TimeSpan.FromSeconds(30));
     StateHasChanged();
   }
 
-  private async Task LoadChatsAsync() => _chats = [.. await Api.ListConversationsAsync()];
+  private async Task LoadChatsAsync()
+  {
+    _chats = [.. await Api.ListConversationsAsync()];
+    try { _notices = [.. await Api.ListNoticesAsync()]; } catch (Exception) when (!_disposed) { _notices = []; }
+  }
 
   private async Task SubscribeAsync()
   {
@@ -269,12 +903,38 @@
   }
 
   private sealed record LiveNotice(int ConversationId, long Seq);
+  private sealed record LiveCall(int ConversationId, string From, string CallId, string Type, string? Media, string? Payload);
+  private sealed record LivePeer(int ConversationId, string UserId, long Seq);
 
   private async Task OnLiveAsync(LiveMessage message)
   {
     if (_disposed) return;
     var notice = message.Read<LiveNotice>();
-    if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
+    if (message.Type == "chat.call")
+    {
+      if (message.Read<LiveCall>() is { } signal) await OnCallSignalAsync(signal);
+      await InvokeAsync(StateHasChanged);
+      return;
+    }
+    if (message.Type == "chat.group-call")
+    {
+      if (message.Read<LiveGroupCall>() is { } ring) ShowRinging(ring);
+      await InvokeAsync(StateHasChanged);
+      return;
+    }
+    if (message.Type == "chat.typing" && message.Read<LivePeer>() is { } typing)
+    {
+      _typingUntil[$"{typing.ConversationId}:{typing.UserId}"] = DateTimeOffset.UtcNow.AddSeconds(5);
+      _ = Task.Delay(5200).ContinueWith(_ => InvokeAsync(StateHasChanged), TaskScheduler.Default);
+    }
+    else if (message.Type == "chat.peer-read" && message.Read<LivePeer>() is { } peer)
+    {
+      var at = _chats.FindIndex(c => c.Id == peer.ConversationId);
+      if (at >= 0) _chats[at].PeerLastReadSeq = Math.Max(_chats[at].PeerLastReadSeq ?? 0, peer.Seq);
+      if (_current?.Id == peer.ConversationId) _current.PeerLastReadSeq = Math.Max(_current.PeerLastReadSeq ?? 0, peer.Seq);
+    }
+    else if (message.Type == "chat.invitation") { if (_showExternal) await LoadInvitationsAsync(); }
+    else if (message.Type == "chat.message.changed" && notice?.ConversationId == _current?.Id) await ReloadMessagesAsync();
     else if (message.Type == "chat.message" && notice?.ConversationId == _current?.Id) await CatchUpAsync();
     else await RefreshListAsync();
     await InvokeAsync(StateHasChanged);
@@ -295,13 +955,23 @@
       {
         var after = _messages.Count == 0 ? 0 : _messages[^1].Seq;
         var page = await Api.GetMessagesAsync(_current.Id, after, null, PageSize);
-        _messages.AddRange(page.Items);
+        AppendNew(page.Items);
         if (page.Items.Count > 0) await Api.MarkReadAsync(_current.Id, new ReadUpTo { Seq = _messages[^1].Seq });
       }
       await RefreshListAsync();
       await InvokeAsync(StateHasChanged);
     }
     catch (Exception) when (!_disposed) { }
+  }
+
+  /// <summary>
+  /// Adds messages not shown yet. The live notice of my own message can arrive before the send returns (or after), and
+  /// both paths add it, so a number already shown is skipped.
+  /// </summary>
+  private void AppendNew(IEnumerable<MessageDto> items)
+  {
+    foreach (var item in items.OrderBy(m => m.Seq))
+      if (_messages.Count == 0 || item.Seq > _messages[^1].Seq) _messages.Add(item);
   }
 
   private async Task ReloadMessagesAsync()
@@ -332,6 +1002,7 @@
       if (_messages.Count > 0) await Api.MarkReadAsync(id, new ReadUpTo { Seq = _messages[^1].Seq });
       await LoadChatsAsync();
       _current = _chats.FirstOrDefault(c => c.Id == id) ?? _current;
+      await LoadHistoryAsync();
     });
   }
 
@@ -347,6 +1018,54 @@
     });
   }
 
+  // The draft, as a property: each change tells the other members "typing", at most once every 3 seconds.
+  private string _draft
+  {
+    get => _draftText;
+    set => _draftText = value;
+  }
+
+  private string Draft
+  {
+    get => _draftText;
+    set
+    {
+      _draftText = value;
+      if (_current is { } chat && !string.IsNullOrWhiteSpace(value) && DateTimeOffset.UtcNow - _lastTypingSent > TimeSpan.FromSeconds(3))
+      {
+        _lastTypingSent = DateTimeOffset.UtcNow;
+        _ = SendTypingAsync(chat.Id);
+      }
+    }
+  }
+
+  private async Task SendTypingAsync(int id)
+  {
+    try { await Api.TypingAsync(id); }
+    catch (Exception) when (!_disposed) { /* typing is best effort */ }
+  }
+
+  private string TypingNames()
+  {
+    if (_current is null) return "";
+    var now = DateTimeOffset.UtcNow;
+    return string.Join(", ", _typingUntil.Where(t => t.Value > now && t.Key.StartsWith(_current.Id + ":")).Select(t => NameOf(t.Key[(t.Key.IndexOf(':') + 1)..])));
+  }
+
+  private bool IsOnline(ConversationDto chat) => chat.Kind == "direct" && chat.Members.FirstOrDefault(m => m.UserId != _me) is { } peer && _online.Contains(peer.UserId);
+
+  private async Task BeatAsync()
+  {
+    if (_disposed) return;
+    try
+    {
+      await Api.HeartbeatAsync();
+      _online = [.. await Api.GetPresenceAsync()];
+      await InvokeAsync(StateHasChanged);
+    }
+    catch (Exception) when (!_disposed) { /* presence is best effort */ }
+  }
+
   private async Task OnKeyAsync(KeyboardEventArgs e)
   {
     if (e is { Key: "Enter", ShiftKey: false, CtrlKey: true }) await SendAsync();
@@ -358,7 +1077,7 @@
     var id = _current.Id;
     var text = _draft;
     var files = _draftFiles.ToList();
-    var sent = await RunAsync(async () => _messages.Add(await PostAsync(id, text, files)), toast: false);
+    var sent = await RunAsync(async () => AppendNew([await PostAsync(id, text, files)]), toast: false);
     if (sent) { _draft = ""; _draftFiles.Clear(); _mentions.Clear(); await RefreshListAsync(); }
   }
 
@@ -488,8 +1207,77 @@
   private async Task ShowChannelsAsync()
   {
     _showChannels = true;
+    _showExternal = false;
+    _showData = false;
+    _showMod = false;
     await RunAsync(async () => _channels = [.. await Api.ListChannelsAsync(null)]);
   }
+
+  private async Task LoadInvitationsAsync() => _invitations = [.. await Api.ListInvitationsAsync()];
+
+  private async Task ShowExternalAsync()
+  {
+    _showExternal = true;
+    _showChannels = false;
+    _showData = false;
+    _showMod = false;
+    await RunAsync(async () =>
+    {
+      _profile = await Api.GetChatProfileAsync();
+      _handle = _profile.Handle;
+      _discoverable = _profile.Discoverable;
+      await LoadInvitationsAsync();
+      try
+      {
+        _policy = await Api.GetExternalPolicyAsync(); // administrators only: others get 403 and no rule form
+        _policyEnabled = _policy.Enabled;
+        _policyCalls = _policy.AllowCalls == true;
+        _policyMode = _policy.Mode;
+        _policyTenants = string.Join(", ", _policy.Tenants);
+      }
+      catch (ChatApiException ex) when (ex.StatusCode is 403 or 401) { _policy = null; }
+    });
+  }
+
+  private async Task SaveProfileAsync() =>
+    await RunAsync(async () =>
+    {
+      _profile = await Api.SetChatProfileAsync(new ProfileBody { Handle = _handle, Discoverable = _discoverable });
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+
+  private async Task SavePolicyAsync() =>
+    await RunAsync(async () =>
+    {
+      var tenants = _policyTenants.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+      _policy = await Api.SetExternalPolicyAsync(new PolicyBody { Enabled = _policyEnabled, Mode = _policyMode, Tenants = tenants, AllowCalls = _policyCalls });
+      _profile = await Api.GetChatProfileAsync();
+      await MudTail.ToastAsync(L["Saved."], "success");
+    });
+
+  private async Task InviteAsync() =>
+    await RunAsync(async () =>
+    {
+      await Api.SendInvitationAsync(new InvitationBody { Handle = _inviteHandle.Trim(), Note = _inviteNote });
+      _inviteHandle = _inviteNote = "";
+      await LoadInvitationsAsync();
+      await MudTail.ToastAsync(L["If this person can be reached, we sent them your invitation. You will see the chat here if they accept."], "info"); // the same text for everyone, translated here
+    });
+
+  private async Task AnswerAsync(int id, string action) =>
+    await RunAsync(async () =>
+    {
+      if (action == Accept)
+      {
+        var chat = await Api.AcceptInvitationAsync(id);
+        _showExternal = false;
+        await LoadChatsAsync();
+        await OpenAsync(chat.Id);
+        return;
+      }
+      if (action == Decline) await Api.DeclineInvitationAsync(id); else await Api.BlockInvitationAsync(id);
+      await LoadInvitationsAsync();
+    });
 
   private async Task CreateChannelAsync() =>
     await RunAsync(async () =>
@@ -544,13 +1332,22 @@
 
   /// <summary>A direct chat is titled with the other person; a group with its name.</summary>
   private string TitleOf(ConversationDto chat) =>
-    chat.Kind == "group" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
+    chat.Kind == "external" ? chat.PeerName ?? "" : chat.Kind != "direct" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
 
-  private string NameOf(string userId) => _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
+  private string NameOf(string userId) => userId == "system" ? L["System"].Value : _current?.Members.FirstOrDefault(m => m.UserId == userId)?.DisplayName ?? userId;
 
   public async ValueTask DisposeAsync()
   {
     _disposed = true;
+    _ring?.Cancel();
+    if (_call is { } open)
+    {
+      try { await SignalAsync(open, "hangup"); await JS.InvokeVoidAsync("chatCall.close"); } catch (Exception) { /* leaving anyway */ }
+    }
+    _ringingExpiry?.Cancel();
+    if (_room is not null) { try { await JS.InvokeVoidAsync("chatRoom.leave"); } catch (Exception) { /* leaving anyway */ } }
+    _self?.Dispose();
+    if (_beat is not null) await _beat.DisposeAsync();
     if (_subscription is not null) await _subscription.DisposeAsync();
   }
 }

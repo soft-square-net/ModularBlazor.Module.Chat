@@ -1,0 +1,55 @@
+@inherits ChatPageBase
+
+@*
+  The chat dock: a small panel the shell opens from its footer on every page. It shows the chats with unread messages and the
+  invitations waiting, and a link to the full page (/chat). Its tab badge comes from GET /api/chat/activity/badge, which the
+  shell asks even before this module is downloaded.
+*@
+
+<div class="ch-dock">
+  @if (_badge is null)
+  {
+    <p class="mn-muted">@L["Loading…"]</p>
+  }
+  else
+  {
+    @if (_badge.Invitations > 0)
+    {
+      <p class="ch-dock-line"><a href="chat">@L["Invitations waiting"]: @_badge.Invitations</a></p>
+    }
+    <ul class="ch-list">
+      @foreach (var chat in _unread)
+      {
+        <li>
+          <a class="ch-row" href="chat">
+            <span class="ch-name" dir="auto">@Title(chat)</span>
+            <span class="ch-badge" aria-label="@L["Unread"]">@chat.Unread</span>
+            <span class="ch-preview mn-muted" dir="auto">@chat.LastMessagePreview</span>
+          </a>
+        </li>
+      }
+      @if (_unread.Count == 0) { <li class="mn-muted ch-empty">@L["Nothing unread."]</li> }
+    </ul>
+    <p class="ch-dock-line"><a href="chat">@L["Open chat"]</a></p>
+  }
+</div>
+
+@code {
+  private BadgeDto? _badge;
+  private List<ConversationDto> _unread = [];
+  private string? _me;
+  [Inject] private AuthenticationStateProvider Auth { get; set; } = default!;
+
+  protected override async Task OnInitializedAsync()
+  {
+    _me = (await Auth.GetAuthenticationStateAsync()).User.FindFirst("sub")?.Value;
+    await RunAsync(async () =>
+    {
+      _badge = await Api.GetBadgeAsync();
+      _unread = [.. (await Api.ListConversationsAsync()).Where(c => c.Unread > 0).Take(8)];
+    }, toast: false);
+  }
+
+  private string Title(ConversationDto chat) =>
+    chat.Kind == "external" ? chat.PeerName ?? "" : chat.Kind != "direct" ? chat.Title ?? "" : chat.Members.FirstOrDefault(m => m.UserId != _me)?.DisplayName ?? L["Chat"].Value;
+}

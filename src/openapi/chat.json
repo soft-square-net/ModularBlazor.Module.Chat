@@ -483,6 +483,76 @@
         }
       }
     },
+    "/api/chat/conversations/{id}/typing": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "operationId": "Chat_Typing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/conversations/{id}/messages/{seq}/report": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "operationId": "Chat_ReportMessage",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "seq",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
     "/api/chat/people": {
       "get": {
         "tags": [
@@ -517,6 +587,754 @@
                   "items": {
                     "$ref": "#/components/schemas/PersonDto"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/policy": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_GetExternalPolicy",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SetExternalPolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalPolicyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/me": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_GetChatProfile",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProfileDto"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SetChatProfile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatProfileDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_ListInvitations",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_SendInvitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationSent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/accept": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_AcceptInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/decline": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_DeclineInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/external/invitations/{id}/block": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_BlockInvitation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/activity/badge": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_GetBadge",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/activity/notices": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_ListNotices",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NoticeDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/activity/heartbeat": {
+      "post": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_Heartbeat",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/activity/presence": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "Chat_GetPresence",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/reports": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ListReports",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/reports/{id}/resolve": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ResolveReport",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/reports/{id}/context": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ReadReportContext",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MessageDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/holds": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ListHolds",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HoldDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_CreateHold",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/holds/{id}/release": {
+      "post": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ReleaseHold",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/moderation/audit": {
+      "get": {
+        "tags": [
+          "Moderation"
+        ],
+        "operationId": "Chat_ListAudit",
+        "parameters": [
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AuditDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/me/export": {
+      "get": {
+        "tags": [
+          "MyData"
+        ],
+        "operationId": "Chat_ExportMyData",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/me/erase": {
+      "post": {
+        "tags": [
+          "MyData"
+        ],
+        "operationId": "Chat_EraseMyMessages",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EraseResultDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/ice": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_GetIce",
+        "parameters": [
+          {
+            "name": "external",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IceDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/signal": {
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_CallSignal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallSignalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/chat/calls/config": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_GetCallConfig",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallConfigDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/room": {
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_JoinRoom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRoomRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/calls/history/{conversationId}": {
+      "get": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_ListCalls",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/system/messages": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "Chat_PostSystemMessage",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemMessageBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
                 }
               }
             }
@@ -568,6 +1386,158 @@
   },
   "components": {
     "schemas": {
+      "AuditDto": {
+        "required": [
+          "id",
+          "action",
+          "actorId",
+          "actorName",
+          "target",
+          "reason",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          },
+          "actorName": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BadgeDto": {
+        "required": [
+          "count",
+          "conversations",
+          "invitations"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "conversations": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "invitations": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CallConfigDto": {
+        "required": [
+          "calls",
+          "groupCalls"
+        ],
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "boolean"
+          },
+          "groupCalls": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CallDto": {
+        "required": [
+          "id",
+          "startedBy",
+          "startedByName",
+          "startedAt",
+          "endedAt",
+          "peak"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "peak": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CallSignalRequest": {
+        "required": [
+          "conversationId",
+          "callId",
+          "type",
+          "media",
+          "payload"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "callId": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "media": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "payload": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ChannelDto": {
         "required": [
           "id",
@@ -590,6 +1560,36 @@
           },
           "joined": {
             "type": "boolean"
+          }
+        }
+      },
+      "ChatProfileDto": {
+        "required": [
+          "handle",
+          "discoverable",
+          "externalEnabled"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "discoverable": {
+            "type": "boolean"
+          },
+          "externalEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ContextRequest": {
+        "required": [
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -647,6 +1647,356 @@
           "unread": {
             "type": "integer",
             "format": "int64"
+          },
+          "peerName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "peerLastReadSeq": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0
+          }
+        }
+      },
+      "EraseResultDto": {
+        "required": [
+          "erased",
+          "pending"
+        ],
+        "type": "object",
+        "properties": {
+          "erased": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pending": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ExportChat": {
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "messages"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportMessage"
+            }
+          }
+        }
+      },
+      "ExportDto": {
+        "required": [
+          "userId",
+          "exportedAt",
+          "chats"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string"
+          },
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "chats": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportChat"
+            }
+          }
+        }
+      },
+      "ExportMessage": {
+        "required": [
+          "seq",
+          "text",
+          "createdAt",
+          "editedAt",
+          "deleted",
+          "files"
+        ],
+        "type": "object",
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "editedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ExternalPolicyDto": {
+        "required": [
+          "enabled",
+          "mode",
+          "tenants"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tenants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowCalls": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "HoldDto": {
+        "required": [
+          "id",
+          "scope",
+          "target",
+          "targetName",
+          "reason",
+          "createdBy",
+          "createdAt",
+          "active",
+          "releasedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "targetName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "releasedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "HoldRequest": {
+        "required": [
+          "scope",
+          "target",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "IceDto": {
+        "required": [
+          "servers",
+          "ringSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IceServerDto"
+            }
+          },
+          "ringSeconds": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "relayOnly": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "IceServerDto": {
+        "required": [
+          "urls",
+          "username",
+          "credential"
+        ],
+        "type": "object",
+        "properties": {
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "credential": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "InvitationBody": {
+        "required": [
+          "handle"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "InvitationDto": {
+        "required": [
+          "id",
+          "direction",
+          "otherName",
+          "note",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "otherName": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "InvitationSent": {
+        "required": [
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "JoinRoomRequest": {
+        "required": [
+          "conversationId",
+          "media",
+          "ring"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "media": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ring": {
+            "type": "boolean"
           }
         }
       },
@@ -905,6 +2255,28 @@
           }
         }
       },
+      "NoticeDto": {
+        "required": [
+          "conversationId",
+          "unread",
+          "createdAt"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unread": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "PersonDto": {
         "required": [
           "userId",
@@ -920,6 +2292,52 @@
           }
         }
       },
+      "PolicyBody": {
+        "required": [
+          "enabled",
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "tenants": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowCalls": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ProfileBody": {
+        "required": [
+          "handle",
+          "discoverable"
+        ],
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "discoverable": {
+            "type": "boolean"
+          }
+        }
+      },
       "ReadUpTo": {
         "required": [
           "seq"
@@ -929,6 +2347,144 @@
           "seq": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ReportDto": {
+        "required": [
+          "id",
+          "conversationId",
+          "seq",
+          "senderId",
+          "senderName",
+          "reporterId",
+          "reporterName",
+          "reason",
+          "note",
+          "textCopy",
+          "createdAt",
+          "status",
+          "resolvedBy",
+          "resolvedAt",
+          "resolutionNote"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "senderId": {
+            "type": "string"
+          },
+          "senderName": {
+            "type": "string"
+          },
+          "reporterId": {
+            "type": "string"
+          },
+          "reporterName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "textCopy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          },
+          "resolvedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "resolutionNote": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportRequest": {
+        "required": [
+          "reason",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ResolveRequest": {
+        "required": [
+          "action",
+          "note"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RoomDto": {
+        "required": [
+          "url",
+          "token",
+          "room",
+          "expiresInSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          },
+          "room": {
+            "type": "string"
+          },
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -944,6 +2500,21 @@
           },
           "created": {
             "type": "boolean"
+          }
+        }
+      },
+      "SystemMessageBody": {
+        "required": [
+          "channel",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
           }
         }
       }
@@ -983,6 +2554,24 @@
     },
     {
       "name": "People"
+    },
+    {
+      "name": "External"
+    },
+    {
+      "name": "Activity"
+    },
+    {
+      "name": "Moderation"
+    },
+    {
+      "name": "MyData"
+    },
+    {
+      "name": "Calls"
+    },
+    {
+      "name": "System"
     },
     {
       "name": "Search"

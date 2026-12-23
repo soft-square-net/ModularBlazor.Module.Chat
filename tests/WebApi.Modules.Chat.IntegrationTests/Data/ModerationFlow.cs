@@ -1,0 +1,144 @@
+using Ardalis.Result;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using soft.square.net.WebApi.Contracts.Security;
+using soft.square.net.WebApi.Data;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
+using soft.square.net.WebApi.Modules.Chat.Core.ModerationAggregate;
+using soft.square.net.WebApi.Modules.Chat.UseCases;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Moderation;
+
+namespace soft.square.net.WebApi.Modules.Chat.IntegrationTests.Data;
+
+/// <summary>T6 on a real database: reports, legal holds freezing erasure, removal and retention, the audit log.</summary>
+public sealed class ModerationFlow : IDisposable
+{
+    private sealed class Clock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private readonly ChatDatabase _database = new();
+    private readonly Clock _clock = new(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _database.Dispose();
+
+    private static IAccessScopes As(string user)
+    {
+        var access = Substitute.For<IAccessScopes>();
+        access.UserId.Returns(user);
+        return access;
+    }
+
+    private ChatLive Live => new(new ServiceCollection().BuildServiceProvider());
+
+    /// <summary>A channel owned by "a" with "b" joined; a wrote seq 1 and 2, b wrote seq 3.</summary>
+    private async Task<int> SeedAsync()
+    {
+        await using var context = _database.For("acme");
+        var chat = Conversation.CreateChannel("a", "News", _clock.Now);
+        chat.Join("b", _clock.Now);
+        var id = (await new EfRepository<Conversation>(context).AddAsync(chat, Ct)).Id;
+        var messages = new EfRepository<Message>(context);
+        await messages.AddAsync(chat.Post("a", "first", _clock.Now), Ct);
+        await messages.AddAsync(chat.Post("a", "second", _clock.Now), Ct);
+        await messages.AddAsync(chat.Post("b", "reply", _clock.Now), Ct);
+        await new EfRepository<Conversation>(context).UpdateAsync(chat, Ct);
+        return id;
+    }
+
+    [Fact]
+    public async Task AReportKeepsTheTextAndIsOneForEachPersonAndMessage()
+    {
+        var id = await SeedAsync();
+        await using var context = _database.For("acme");
+        var handler = new ReportMessageHandler(new EfRepository<Conversation>(context), new EfRepository<Message>(context), new EfRepository<MessageReport>(context), As("b"), _clock);
+
+        (await handler.Handle(new ReportMessageCommand(id, 1, "abuse", "rude"), Ct)).IsSuccess.ShouldBeTrue();
+        (await handler.Handle(new ReportMessageCommand(id, 1, "abuse", "again"), Ct)).IsSuccess.ShouldBeTrue(); // same answer, no second row
+        (await handler.Handle(new ReportMessageCommand(id, 3, "abuse", null), Ct)).Status.ShouldBe(ResultStatus.Invalid); // your own message
+        (await handler.Handle(new ReportMessageCommand(id, 1, "nonsense", null), Ct)).Status.ShouldBe(ResultStatus.Invalid);
+
+        var reports = await new EfRepository<MessageReport>(context).ListAsync(new ReportsSpec("open", 10), Ct);
+        reports.Count.ShouldBe(1);
+        (reports[0].TextCopy, reports[0].SenderId, reports[0].ReporterId).ShouldBe(("first", "a", "b"));
+    }
+
+    [Fact]
+    public async Task ALegalHoldStopsRemovalErasureAndRetentionUntilItIsReleased()
+    {
+        var id = await SeedAsync();
+        await using var context = _database.For("acme");
+        var chats = new EfRepository<Conversation>(context);
+        var messages = new EfRepository<Message>(context);
+        var reports = new EfRepository<MessageReport>(context);
+        var holds = new EfRepository<LegalHold>(context);
+        var requests = new EfRepository<EraseRequest>(context);
+        var audit = new AuditWriter(new EfRepository<AuditEntry>(context), As("mod"), _clock);
+        var guard = new HoldGuard(holds);
+        var eraser = new MessageEraser(messages, chats, guard, _clock, Live);
+
+        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 1, "spam", null), Ct);
+        var reportId = (await reports.ListAsync(new ReportsSpec("open", 1), Ct)).Single().Id;
+        var holdId = (await new CreateHoldHandler(holds, chats, audit, As("mod"), _clock).Handle(new CreateHoldCommand("conversation", id.ToString(), "case 12"), Ct)).Value;
+
+        // a moderator cannot remove under the hold
+        var resolve = new ResolveReportHandler(reports, chats, messages, guard, audit, As("mod"), Live, _clock);
+        (await resolve.Handle(new ResolveReportCommand(reportId, "remove", "x"), Ct)).Status.ShouldBe(ResultStatus.Conflict);
+
+        // erasure waits
+        var erase = new EraseMyMessagesHandler(eraser, requests, audit, As("a"), _clock);
+        (await erase.Handle(new EraseMyMessagesCommand(), Ct)).Value.ShouldBe(new EraseResultDto(0, true));
+        (await messages.ListAsync(new MessagesOfSenderSpec("a", [], 10), Ct)).Count.ShouldBe(2);
+
+        // retention skips it (SQLite cannot compare dates in a query, so the specification is evaluated in memory over the stored messages)
+        _clock.Now = _clock.Now.AddDays(40);
+        var cutoff = _clock.Now.AddDays(-30);
+        var everything = await messages.ListAsync(Ct);
+        var (heldChats, heldUsers) = await guard.ActiveAsync(Ct);
+        new MessagesToPurgeSpec(cutoff, 500, heldChats, heldUsers).Evaluate(everything).ShouldBeEmpty();
+
+        // release: the waiting request finishes, then retention can work
+        await new ReleaseHoldHandler(holds, audit, As("mod"), _clock).Handle(new ReleaseHoldCommand(holdId), Ct);
+        (await new RunPendingErasuresHandler(eraser, requests, audit, _clock).Handle(new RunPendingErasuresCommand(), Ct)).Value.ShouldBe(1);
+        (await messages.ListAsync(new MessagesOfSenderSpec("a", [], 10), Ct)).ShouldBeEmpty();
+        (heldChats, heldUsers) = await guard.ActiveAsync(Ct);
+        new MessagesToPurgeSpec(cutoff, 500, heldChats, heldUsers).Evaluate(await messages.ListAsync(Ct)).Select(m => m.SenderId).ShouldBe(["b"]); // b's reply, now that nothing is held
+
+        // everything was audited
+        var again = await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 3, "spam", null), Ct);
+        again.Status.ShouldBe(ResultStatus.Invalid); // b cannot report b
+        var audits = await new EfRepository<AuditEntry>(context).ListAsync(new AuditSpec(50), Ct);
+        audits.Select(a => a.Action).ShouldBe(["erase.done", "hold.release", "erase.pending", "hold.create"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task AModeratorRemovalWithoutAHoldTombstonesTheMessageAndAReadOfTheSurroundingsNeedsAReason()
+    {
+        var id = await SeedAsync();
+        await using var context = _database.For("acme");
+        var chats = new EfRepository<Conversation>(context);
+        var messages = new EfRepository<Message>(context);
+        var reports = new EfRepository<MessageReport>(context);
+        var audit = new AuditWriter(new EfRepository<AuditEntry>(context), As("mod"), _clock);
+        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 2, "illegal", null), Ct);
+        var reportId = (await reports.ListAsync(new ReportsSpec("open", 1), Ct)).Single().Id;
+
+        var read = new ReadContextHandler(reports, messages, audit);
+        (await read.Handle(new ReadContextCommand(reportId, " "), Ct)).Status.ShouldBe(ResultStatus.Invalid);
+        (await read.Handle(new ReadContextCommand(reportId, "check"), Ct)).Value.Select(m => m.Seq).ShouldBe([1L, 2L, 3L]);
+
+        var resolve = new ResolveReportHandler(reports, chats, messages, new HoldGuard(new EfRepository<LegalHold>(context)), audit, As("mod"), Live, _clock);
+        (await resolve.Handle(new ResolveReportCommand(reportId, "remove", "gone"), Ct)).IsSuccess.ShouldBeTrue();
+        (await resolve.Handle(new ResolveReportCommand(reportId, "dismiss", null), Ct)).Status.ShouldBe(ResultStatus.Conflict); // already resolved
+
+        (await messages.FirstOrDefaultAsync(new MessageBySeqSpec(id, 2), Ct))!.IsDeleted.ShouldBeTrue();
+        (await reports.ListAsync(new ReportsSpec("removed", 5), Ct)).Single().TextCopy.ShouldBe("second"); // the copy survives
+        (await new EfRepository<AuditEntry>(context).ListAsync(new AuditSpec(10), Ct)).Select(a => a.Action).ShouldBe(["report.remove", "report.read-context"], ignoreOrder: true);
+    }
+}

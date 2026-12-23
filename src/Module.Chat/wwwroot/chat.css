@@ -50,3 +50,41 @@
 
 /* T2b */
 .ch-files { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+
+/* T3 */
+.ch-check { display: flex; gap: 6px; align-items: center; }
+.ch-invite { display: grid; gap: 4px; padding-block: 6px; border-block-end: 1px solid var(--mud-palette-lines-default); }
+
+/* T4 */
+.ch-online { display: inline-block; inline-size: 8px; block-size: 8px; margin-inline-start: 6px; border-radius: 50%; background: var(--mud-palette-success, #3ecf8e); }
+.ch-seen { font-size: 0.75em; opacity: 0.8; margin-inline-start: 4px; }
+.ch-typing { margin: 0; padding-inline: 8px; font-size: 0.85em; }
+.ch-notice { border-inline-start: 3px solid var(--mud-palette-primary); }
+.ch-dock { padding: 8px; display: grid; gap: 6px; }
+.ch-dock-line { margin: 0; }
+
+/* T5a: calls */
+.ch-call { margin-block: 8px; padding: 12px; border: 1px solid var(--mud-palette-primary, #594ae2); border-radius: 8px; display: grid; gap: 8px; }
+.ch-call-head { display: flex; gap: 8px; align-items: baseline; }
+.ch-call-videos { position: relative; }
+.ch-call-videos[hidden] { display: none; }
+.ch-call-remote { inline-size: 100%; max-block-size: 50vh; background: #000; border-radius: 6px; }
+.ch-call-local { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; inline-size: 120px; border-radius: 6px; background: #000; }
+.ch-call-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* T6 */
+.ch-data, .ch-mod { display: grid; gap: 8px; }
+.ch-report { display: grid; gap: 2px; padding-block: 6px; border-block-end: 1px solid var(--mud-palette-lines-default, #3333); }
+.ch-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-context { margin: 4px 0; padding-inline-start: 20px; font-size: 0.9em; }
+.ch-context .ch-active { font-weight: 600; }
+.ch-report-btn { opacity: 0.6; }
+
+.ch-ringing { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ch-room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.ch-tile { margin: 0; position: relative; background: #000; border-radius: 6px; min-block-size: 110px; overflow: hidden; display: grid; place-items: center; outline: 2px solid transparent; }
+.ch-tile.ch-speaking { outline-color: var(--mud-palette-success, #3dcb6c); }
+.ch-tile video { inline-size: 100%; block-size: 100%; object-fit: cover; }
+.ch-tile figcaption { position: absolute; inset-inline-start: 6px; inset-block-end: 4px; color: #fff; font-size: .8rem; text-shadow: 0 0 3px #000; }
+.ch-calls { margin-block: 4px 8px; font-size: .9rem; }
+.ch-calls ul { margin: 4px 0 0; padding-inline-start: 18px; }

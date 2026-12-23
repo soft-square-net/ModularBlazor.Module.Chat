@@ -1,5 +1,9 @@
 using Carter;
 using Chats = soft.square.net.WebApi.Modules.Chat.Web.Conversations;
+using Moderations = soft.square.net.WebApi.Modules.Chat.Web.Moderation;
+using Calls = soft.square.net.WebApi.Modules.Chat.Web.Calls;
+using Activities = soft.square.net.WebApi.Modules.Chat.Web.Activity;
+using Externals = soft.square.net.WebApi.Modules.Chat.Web.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web;
 
@@ -27,9 +31,51 @@ public sealed class ChatRoutes : ICarterModule
         Chats.EditMessage.Map(chats);
         Chats.DeleteMessage.Map(chats);
         Chats.MarkRead.Map(chats);
+        Activities.Typing.Map(chats);
 
         var people = app.MapGroup("/people").WithTags("People").AddEndpointFilter<ChatProblemsFilter>();
         Chats.FindPeople.Map(people);
+
+        var external = app.MapGroup("/external").WithTags("External").AddEndpointFilter<ChatProblemsFilter>();
+        Externals.GetPolicy.Map(external);
+        Externals.SetPolicy.Map(external);
+        Externals.GetProfile.Map(external);
+        Externals.SetProfile.Map(external);
+        Externals.ListInvitations.Map(external);
+        Externals.SendInvitation.Map(external);
+        Externals.AcceptInvitation.Map(external);
+        Externals.DeclineInvitation.Map(external);
+        Externals.BlockInvitation.Map(external);
+
+        var activity = app.MapGroup("/activity").WithTags("Activity").AddEndpointFilter<ChatProblemsFilter>();
+        Activities.GetBadge.Map(activity);
+        Activities.ListNotices.Map(activity);
+        Activities.Heartbeat.Map(activity);
+        Activities.GetPresence.Map(activity);
+
+        Moderations.ReportMessage.Map(chats);
+        var moderation = app.MapGroup("/moderation").WithTags("Moderation").AddEndpointFilter<ChatProblemsFilter>();
+        Moderations.ListReports.Map(moderation);
+        Moderations.ResolveReport.Map(moderation);
+        Moderations.ReadContext.Map(moderation);
+        Moderations.ListHolds.Map(moderation);
+        Moderations.CreateHold.Map(moderation);
+        Moderations.ReleaseHold.Map(moderation);
+        Moderations.ListAudit.Map(moderation);
+        var mine = app.MapGroup("/me").WithTags("MyData").AddEndpointFilter<ChatProblemsFilter>();
+        Moderations.ExportMyData.Map(mine);
+        Moderations.EraseMyMessages.Map(mine);
+
+        var calls = app.MapGroup("/calls").WithTags("Calls").AddEndpointFilter<ChatProblemsFilter>();
+        Calls.GetIce.Map(calls);
+        Calls.Signal.Map(calls);
+        Calls.GetCallConfig.Map(calls);
+        Calls.JoinRoom.Map(calls);
+        Calls.ListCalls.Map(calls);
+        Calls.CallWebhook.Map(calls);
+
+        var system = app.MapGroup("/system").WithTags("System").AddEndpointFilter<ChatProblemsFilter>();
+        Activities.PostSystemMessage.Map(system);
 
         var search = app.MapGroup("/search").WithTags("Search").AddEndpointFilter<ChatProblemsFilter>();
         Chats.SearchMessages.Map(search);

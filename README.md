@@ -11,7 +11,7 @@ Chat between the users of a tenant, in Arabic and English (right-to-left and lef
 > conversations. **T2b:** a message can carry up to 5 files picked with Storage's `pick-files` dialog (Chat keeps the file id
 > and a name snapshot; Storage keeps the file and decides who may open it, so the recipient needs access there), and the
 > retention job removes the text of messages older than `Chat:RetentionDays` (0 = keep everything, the default).
-> Cross-tenant chat (T3), notifications and presence (T4) and calls (T5) come later.
+> **T3:** chats with people in other tenants, found by an opt-in **handle** (see "Chats with other organisations"). **T4:** typing, presence, read receipts, notices, a mail digest, a dock badge and system messages for workflows. Calls (T5) come later.
 > Design: `chat-module-design.md` in the shared workspace.
 
 ## Layout
@@ -149,3 +149,66 @@ a tag such as `v1.2.0`.
 | --- | --- | --- |
 | `Chat:RetentionDays` | `0` | Messages older than this lose their text, mentions and file links (a tombstone stays); 0 keeps everything |
 | `Chat:RetentionInterval` | `06:00:00` | How often the job runs (every active tenant, in batches of 500) |
+
+
+## Chats with other organisations (T3)
+
+Off by default. An administrator (`chat.manage`) switches it on for the tenant (`PUT /external/policy`): open, an allow list or a deny list of tenants.
+
+- **Finding people.** A person chooses a handle (3-30 characters: `a-z`, `0-9`, `.`, `_`, `-`) and whether others may find them (`PUT /external/me`). Someone invites by the exact handle (`POST /external/invitations`, note up to 200 characters, no links). The answer is always the same 202 text, whether or not anyone was reached; at most 10 invitations an hour. The handle is unique across tenants; the module asks the other active tenants through its own `IExternalPeers` seam (a tenant scope per tenant, never an endpoint).
+- **Email is not searched.** The platform has no way to look an email up across tenants (the user search works inside the caller's own tenant, and emails need `users.email.read`). Lookup by email needs a platform contract; until then, handle only.
+- **The chat.** Accepting makes a copy of the chat in each tenant's own database (key `x:{pair}`), text only. Messages, edits and deletes are pushed to the other tenant by message id (safe to repeat); what cannot be delivered stays pending and the `ExternalOutbox` job retries every minute. The receiver checks that the sender is the recorded peer and that its own policy still allows the sender's tenant.
+- **Not in T3:** blocking or reporting inside a running external chat, attachments across tenants, typing/presence, an audit trail.
+
+
+## Activity (T4)
+
+- **Typing** (`POST /conversations/{id}/typing`): a live notice to the other members, never stored; the page sends it at most every 3 seconds while someone types.
+- **Presence** (`POST /activity/heartbeat` every 30 seconds, `GET /activity/presence`): kept in the memory of the process that got the heartbeat, for `Chat:PresenceSeconds` (75). It reports only people the caller shares a chat with. With several replicas each knows only its own heartbeats, so a person can show as away when they are not; nothing is kept in the database. There is no setting to hide presence yet.
+- **Read receipts**: a direct chat shows a double tick on your messages the other person has read (`PeerLastReadSeq`, updated live by `chat.peer-read`). Groups and channels show none.
+- **Notices** (`GET /activity/notices`): a background job (`Chat:NoticeInterval`, 2 minutes) makes one notice per person and chat when the newest message has been unread for `Chat:NoticeAfterMinutes` (10), keeps it up to date and clears it when the person reads the chat. The page lists them under "Waiting for you".
+- **Mail digest**: with `Chat:MailDigest` true (default false) each person gets one mail per pass for their new notices, through the platform mail request (kind `chat.unread`, so members can switch it off in their mail choices; nothing is sent when the tenant has no mail server).
+- **Dock and badge**: the shell dock tab "Chat" shows `GET /activity/badge` (`count` = chats with unread messages + invitations waiting) before the module is downloaded; the panel lists the unread chats.
+- **System messages for workflows** (`POST /system/messages` `{channel, text}`, permission `chat.system`): a message from "the system" into a channel or group, by id or exact title. This is the endpoint an Elsa workflow's HTTP step calls; there is **no custom Elsa activity** (the Elsa module has no seam for a module to register one), and the workflow's calling identity needs `chat.system`.
+- **Not in T4:** push notifications (no provider), a per-person presence switch, typing in groups beyond the live notice, mute.
+
+## Calls (T5a)
+
+Audio and video calls between **two members of one tenant**, started from a direct chat (📞 / 🎥). Not in groups, channels or external chats yet (T5b would relay the signals through the external outbox).
+
+- **How it works:** WebRTC. The page signals through `POST /calls/signal` (`ring`, `accept`, `decline`, `hangup`, `busy`, `offer`, `answer`, `candidate`), relayed on the other person's live topic as `chat.call`; nothing is stored and the server never sees the media. `GET /calls/ice` returns the STUN/TURN servers. Permission `chat.call` (blocked while acting as another user). The browser asks for the microphone (and camera) only when someone starts or accepts a call; `wwwroot/call.js` owns the browser objects.
+- **Relay (TURN):** settings under `Chat:`: `CallsEnabled` (true), `StunUrls`, `TurnUrls`, `TurnSecret`, `TurnMinutes` (60), `RingSeconds` (45). With no servers, calls work on one machine or one network only. For real networks run your own **coturn** with `use-auth-secret` and the same `static-auth-secret`; the module makes time-limited credentials (`expiry:userId` and an HMAC-SHA1 password) per request, and the secret is never sent to a browser. No third-party service is used or required.
+- **Limits:** one call at a time per person (a second ring gets `busy`); a call that nobody answers stops after `RingSeconds`; the signal payload is capped at 16 KB. No recording, no call history yet (a missed call only shows a note on the page, so an offline person sees nothing), no screen sharing, no ringing when the Chat page is not open (the dock does not ring yet).
+- **Not tested on real devices:** signalling, ICE and credential code are unit tested; no media call has been placed in a real browser with a microphone.
+
+## Moderation, holds, export and erase (T6)
+
+- **Report** (`POST /conversations/{id}/messages/{seq}/report`, `chat.send`): a member reports another member's message (reason: spam, abuse, harassment, illegal, other, plus a note). Once per person and message. The text is copied into the report, so deleting it later does not empty the report.
+- **Moderation** (permission `chat.audit`, blocked while acting as another user): `GET /moderation/reports`, `POST /moderation/reports/{id}/resolve` (`dismiss` or `remove`; removal tombstones this organisation's copy, an external partner keeps theirs), `POST /moderation/reports/{id}/context` (up to 5 messages before and after the reported one; **needs a stated reason**; audited). Moderators cannot browse chats, only read around a report.
+- **Legal holds** (`/moderation/holds`): freeze a person's messages or a whole conversation, with a reason. While active: the people involved cannot edit or delete the held messages (409), a moderator cannot remove them, the retention job skips them, and an erase request for them waits.
+- **Audit log** (`GET /moderation/audit`): every context read, removal, dismissal, hold, release and erasure, with who and why.
+- **My data** (`GET /me/export`, `POST /me/erase`, `chat.read` / `chat.send`): download the messages you wrote as JSON; erase them (the same removal as deleting them: tombstone stays, an external partner's copy follows through the outbox). Messages under a hold are skipped and the request stays pending; the retention job (`Chat:RetentionInterval`) finishes pending requests after the hold is released.
+- **Not in T6:** per-tenant encryption keys at rest (needs the platform secrets service; messages are protected by the database and the platform, not by a chat-specific key); an admin export of a held conversation for lawyers; reports across tenants (an external partner's message can be reported and removed from this organisation's copy, but the other organisation is not told); a report for attachments by themselves; notifying the reporter of the outcome; rate limits on reporting.
+
+## Calls with another organisation (T5b)
+
+- A call in an **external chat** goes through the module's single door between tenants (`IExternalPeers`), as a message does: the signal runs `ReceiveExternalCallSignalCommand` in the other tenant's scope, which checks the chat's recorded peer, **both** tenants' policies and the block list, then rings the local person on their own live topic. Nothing is stored; no endpoint accepts that command from a client.
+- New policy flag **`AllowCalls`** (administrators, `PUT /external/policy`, default **off**), needed on both sides and in addition to "allow chats".
+- **Relay only.** `GET /calls/ice?external=true` returns the TURN relay alone (no STUN) and `relayOnly: true`; the browser then uses `iceTransportPolicy: "relay"`, so neither person learns the other's network address. Without a configured TURN server (`Chat:TurnUrls` and `Chat:TurnSecret`) calls with other organisations are refused on both ends.
+- Not built: group calls (needs an SFU), call history, calls in an external chat while it is frozen by a policy change (the policy check applies to every signal, so an active call ends at its next signal).
+
+**Error messages.** The page shows the server's own sentence, translated through `i18n/ar.json` (the key is the English text), with no status code in front. A new server message needs an entry there to read well in Arabic.
+
+**Installed modules keep their stored settings.** The client-modules catalog stores a module's settings (styles, scripts, routes) when it is first installed; a later attribute change (for example a new `Scripts` entry) does not reach an existing install until the module is uploaded again or the entry is cleared (in the playground: delete `playground/.data/client-modules`). Calls and the data download need `call.js`.
+
+## Group calls (T7)
+
+Groups and channels of one organisation can call each other on a **self-hosted media server** (LiveKit, Apache-2.0). One-to-one calls (T5a, T5b) are unchanged and stay peer to peer.
+
+- **Settings** (`Chat:SfuUrl` like `wss://sfu.example.org`, `Chat:SfuApiKey`, `Chat:SfuApiSecret`, optional `SfuTokenMinutes`, `GroupCallRingLimit`). Empty: the group call buttons are hidden and `POST /calls/room` answers 403. Keep the secret in the host's secrets, never in the repository.
+- **Join**: `POST /calls/room { conversationId, media, ring }` checks the person is a member of that group or channel, then returns the server's address and a join token (HS256 JWT, valid for 10 minutes, for that one room only; group owners also get the right to mute and remove people). The module is the only door: the media server has no accounts.
+- **Ring**: starting a call (`ring: true`) sends a `chat.group-call` notice to the other members (Join / Ignore, gone after 60 seconds). A running call is not rung again.
+- **History**: the media server posts to `POST /api/chat/calls/webhook` (room started, person joined, room finished). The request is anonymous and without a tenant: its signature (signed with the API secret, carrying the SHA-256 of the body) is the proof, and the tenant comes from the room name `chat-{tenant}-{conversation}`. `GET /calls/history/{conversationId}` lists the latest calls (who started, when, how long, most people at once). Point the media server's webhook to that URL and give it the same key and secret.
+- **Not stored or done**: no recording, no media on the server, no calls across organisations (they stay one-to-one, T5b).
+- **Playground**: starts a `livekit/livekit-server` container (pinned version, placeholder key and secret that exist only there, webhook back to the host). `Playground:Sfu=off` skips it. Media can only be tried on a real device: the in-app browser pane blocks the microphone and camera.
+- The client library `lib/livekit-client.umd.js` (LiveKit client 2.26.3, Apache-2.0, licence next to it) is loaded on the first group call.

@@ -1,0 +1,111 @@
+using Microsoft.Extensions.Options;
+using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Chat.Core.CallAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+
+namespace soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
+
+/// <param name="Calls">Calls are on at all.</param>
+/// <param name="GroupCalls">A media server is configured: groups and channels can call.</param>
+public sealed record CallConfigDto(bool Calls, bool GroupCalls);
+
+public sealed record GetCallConfigQuery : IQuery<Result<CallConfigDto>>;
+
+public sealed class GetCallConfigHandler(IOptions<ChatOptions> options) : IQueryHandler<GetCallConfigQuery, Result<CallConfigDto>>
+{
+    public ValueTask<Result<CallConfigDto>> Handle(GetCallConfigQuery query, CancellationToken ct) =>
+        ValueTask.FromResult(Result<CallConfigDto>.Success(new CallConfigDto(options.Value.CallsEnabled, options.Value.GroupCallsOn)));
+}
+
+/// <param name="Url">Where the browser connects (the media server).</param>
+/// <param name="Token">What lets this person join this room only, for a few minutes.</param>
+public sealed record RoomDto(string Url, string Token, string Room, int ExpiresInSeconds);
+
+/// <summary>
+/// Joins (or starts) the call of a group or channel: checks the person is a member and hands back a short-lived join token for
+/// that room. <paramref name="Ring"/> says this person is starting the call: the other members get a notice with Join and Ignore.
+/// Only the module knows who may join; the media server just trusts the token.
+/// </summary>
+public sealed record JoinRoomCommand(int ConversationId, string? Media, bool Ring) : ICommand<Result<RoomDto>>;
+
+public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ITenantContext tenant,
+    ChatNames names, ChatLive live, IOptions<ChatOptions> options, TimeProvider clock) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
+{
+    public async ValueTask<Result<RoomDto>> Handle(JoinRoomCommand command, CancellationToken ct)
+    {
+        var o = options.Value;
+        if (!o.CallsEnabled) return Result<RoomDto>.Forbidden("Calls are switched off.");
+        if (!o.GroupCallsOn) return Result<RoomDto>.Forbidden("Group calls need a media server.");
+        if (access.UserId is not { Length: > 0 } me || tenant.TenantId is not { Length: > 0 } tenantId) return Result<RoomDto>.Unauthorized("Sign in first.");
+        var media = command.Media ?? "audio";
+        if (!CallSignals.Media.Contains(media)) return Result<RoomDto>.Invalid(new ValidationError("A call is audio or video."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
+        if (chat is null || !chat.HasMember(me)) return Result<RoomDto>.NotFound("Conversation not found.");
+        if (chat.Kind is not (ConversationKind.Group or ConversationKind.Channel)) return Result<RoomDto>.Invalid(new ValidationError("Group calls are for groups and channels."));
+
+        var room = LiveKit.RoomName(tenantId, chat.Id);
+        var who = (await names.ResolveAsync([me], ct)).GetValueOrDefault(me, me);
+        var token = LiveKit.Token(o, room, me, who, chat.MemberOf(me)?.Role == MemberRole.Owner, clock.GetUtcNow());
+
+        // Ring only when the call is not already running (the webhook keeps the record) and the group is small enough to ring.
+        if (command.Ring && chat.Members.Count <= o.GroupCallRingLimit && await calls.FirstOrDefaultAsync(new OpenCallSpec(chat.Id), ct) is null)
+            await live.GroupCallAsync(chat, me, new { conversationId = chat.Id, from = me, name = who, media, title = chat.Title });
+
+        return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
+    }
+}
+
+/// <summary>What the media server's webhook told us (internal: the endpoint checks the signature first, then runs this in the room's tenant).</summary>
+/// <param name="Event">room_started, participant_joined, participant_left or room_finished.</param>
+public sealed record RecordCallEventCommand(string Event, int ConversationId, string? UserId, int InRoom, DateTimeOffset At) : ICommand<Result>;
+
+public sealed class RecordCallEventHandler(IRepository<CallRecord> calls, IReadRepository<Conversation> chats) : ICommandHandler<RecordCallEventCommand, Result>
+{
+    public async ValueTask<Result> Handle(RecordCallEventCommand command, CancellationToken ct)
+    {
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
+        if (chat is null || chat.Kind is not (ConversationKind.Group or ConversationKind.Channel)) return Result.NotFound();
+        var open = await calls.FirstOrDefaultAsync(new OpenCallSpec(chat.Id), ct);
+        switch (command.Event)
+        {
+            case "room_started":
+                if (open is null) await calls.AddAsync(new CallRecord(chat.Id, command.At), ct);
+                break;
+            case "participant_joined" when command.UserId is { Length: > 0 } user:
+                if (open is null) { open = new CallRecord(chat.Id, command.At); await calls.AddAsync(open, ct); }
+                open.Joined(user, command.InRoom);
+                await calls.UpdateAsync(open, ct);
+                break;
+            case "participant_left" when open is not null:
+                open.Left();
+                await calls.UpdateAsync(open, ct);
+                break;
+            case "room_finished" when open is not null:
+                open.Ended(command.At);
+                await calls.UpdateAsync(open, ct);
+                break;
+        }
+        return Result.Success();
+    }
+}
+
+public sealed record CallDto(int Id, string? StartedBy, string? StartedByName, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, int Peak);
+
+public sealed record ListCallsQuery(int ConversationId) : IQuery<Result<IReadOnlyList<CallDto>>>;
+
+/// <summary>The latest group calls of a chat, for its members.</summary>
+public sealed class ListCallsHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ChatNames names)
+    : IQueryHandler<ListCallsQuery, Result<IReadOnlyList<CallDto>>>
+{
+    public async ValueTask<Result<IReadOnlyList<CallDto>>> Handle(ListCallsQuery query, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me) return Result<IReadOnlyList<CallDto>>.Unauthorized("Sign in first.");
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(query.ConversationId), ct);
+        if (chat is null || !chat.HasMember(me)) return Result<IReadOnlyList<CallDto>>.NotFound("Conversation not found.");
+        var list = await calls.ListAsync(new CallsOfSpec(chat.Id, 20), ct);
+        var who = await names.ResolveAsync(list.Where(c => c.StartedBy is not null).Select(c => c.StartedBy!), ct);
+        return Result<IReadOnlyList<CallDto>>.Success([.. list.Select(c => new CallDto(c.Id, c.StartedBy, c.StartedBy is null ? null : who.GetValueOrDefault(c.StartedBy, c.StartedBy), c.StartedAt, c.EndedAt, c.Peak))]);
+    }
+}
