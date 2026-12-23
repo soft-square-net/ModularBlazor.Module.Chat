@@ -67,6 +67,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.MyS
                     b.Property<DateTime?>("EndedAt")
                         .HasColumnType("datetime(6)");
 
+                    b.Property<bool>("HandoverPending")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("Hosted")
                         .HasColumnType("tinyint(1)");
 
@@ -100,6 +103,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.MyS
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "HandoverPending");
 
                     b.HasIndex("TenantId", "PairId", "StartedAt");
 

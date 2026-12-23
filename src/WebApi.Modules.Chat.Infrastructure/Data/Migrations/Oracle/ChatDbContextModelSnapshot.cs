@@ -74,6 +74,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
+                    b.Property<bool>("HandoverPending")
+                        .HasColumnType("BOOLEAN");
+
                     b.Property<bool>("Hosted")
                         .HasColumnType("BOOLEAN");
 
@@ -107,6 +110,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "HandoverPending");
 
                     b.HasIndex("TenantId", "PairId", "StartedAt");
 

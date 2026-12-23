@@ -136,6 +136,50 @@ public sealed class CallHistoryFlow : IDisposable
         (await HistoryAsync("acme", "a", acme)).Single().EndedAt.ShouldBe(T0.AddMinutes(4));
     }
 
+    private async Task<int> RetryAsync(string tenant, IExternalPeers peers, DateTimeOffset now)
+    {
+        await using var context = _database.For(tenant);
+        var clock = Substitute.For<TimeProvider>();
+        clock.GetUtcNow().Returns(now);
+        var result = await new RetryPairCallHandoversHandler(new EfRepository<PairCallRecord>(context), new EfRepository<Conversation>(context), Tenant(tenant), clock, peers)
+            .Handle(new RetryPairCallHandoversCommand(), Ct);
+        result.IsSuccess.ShouldBeTrue();
+        return result.Value;
+    }
+
+    [Fact]
+    public async Task ACallTheOtherSideMissedBecauseItWasDownIsHandedOverLaterAndOnlyOnce()
+    {
+        var (acme, globex) = await SeedAsync();
+        var down = Substitute.For<IExternalPeers>();
+        down.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(Result<Result>.Unavailable("down")));
+        await EventAsync("acme", "participant_joined", "acme:a", "Ann", 1, 1, down);
+        await EventAsync("acme", "room_finished", null, null, 0, 4, down);
+        (await HistoryAsync("globex", "g1", globex)).ShouldBeEmpty();
+
+        (await RetryAsync("acme", down, T0.AddMinutes(10))).ShouldBe(0, "still down: it keeps waiting");
+        var door = Door();
+        (await RetryAsync("acme", door, T0.AddMinutes(20))).ShouldBe(1);
+        (await HistoryAsync("globex", "g1", globex)).Single().EndedAt.ShouldBe(T0.AddMinutes(4));
+        (await RetryAsync("acme", door, T0.AddMinutes(30))).ShouldBe(0, "handed over once, then it stops waiting");
+        (await HistoryAsync("globex", "g1", globex)).Count.ShouldBe(1);
+        (await HistoryAsync("acme", "a", acme)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ACallThatCannotBeHandedOverForAWeekStopsWaiting()
+    {
+        await SeedAsync();
+        var down = Substitute.For<IExternalPeers>();
+        down.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(Result<Result>.Unavailable("down")));
+        await EventAsync("acme", "participant_joined", "acme:a", "Ann", 1, 1, down);
+        await EventAsync("acme", "room_finished", null, null, 0, 4, down);
+        (await RetryAsync("acme", down, T0.AddDays(8))).ShouldBe(0);
+
+        var door = Door();
+        (await RetryAsync("acme", door, T0.AddDays(8).AddMinutes(1))).ShouldBe(0, "given up: nothing is sent any more");
+    }
+
     [Fact]
     public void ThePairRoomNameCarriesTheHostSoTheWebhookKnowsWhereToLook()
     {

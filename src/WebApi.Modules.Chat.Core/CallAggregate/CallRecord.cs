@@ -84,6 +84,9 @@ public sealed class PairCallRecord : AggregateRoot<int>, ITenantOwned
     public int Peak { get; private set; }
     public int Present { get; private set; }
 
+    /// <summary>True on the host's record of a finished call that the other organisation does not have yet; the outbox job keeps trying.</summary>
+    public bool HandoverPending { get; private set; }
+
     public void Joined(string identity, string? name, int reported)
     {
         if (StartedBy is null)
@@ -99,7 +102,13 @@ public sealed class PairCallRecord : AggregateRoot<int>, ITenantOwned
 
     public void Left() { if (Present > 0) Present--; }
 
-    public void Ended(DateTimeOffset at) => EndedAt ??= at < StartedAt ? StartedAt : at;
+    public void Ended(DateTimeOffset at)
+    {
+        if (EndedAt is null && Hosted) HandoverPending = true;
+        EndedAt ??= at < StartedAt ? StartedAt : at;
+    }
+
+    public void HandedOver() => HandoverPending = false;
 
     /// <summary>The copy kept by the other organisation, from what the host reported.</summary>
     public static PairCallRecord Copy(string pairId, string? startedBy, string? startedByName, DateTimeOffset startedAt, DateTimeOffset? endedAt, int peak)
@@ -110,6 +119,11 @@ public sealed class PairCallRecord : AggregateRoot<int>, ITenantOwned
         if (endedAt is { } end) copy.Ended(end);
         return copy;
     }
+}
+
+public sealed class PendingHandoverSpec : Specification<PairCallRecord>
+{
+    public PendingHandoverSpec(int take) => Query.Where(c => c.Hosted && c.HandoverPending).OrderBy(c => c.Id).Take(take);
 }
 
 public sealed class OpenPairCallSpec : SingleResultSpecification<PairCallRecord>

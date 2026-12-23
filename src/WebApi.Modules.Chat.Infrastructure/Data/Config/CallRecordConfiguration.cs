@@ -23,5 +23,6 @@ public sealed class PairCallRecordConfiguration : IEntityTypeConfiguration<PairC
         call.Property(c => c.StartedBy).HasMaxLength(PairCallRecord.IdentityMaxLength);
         call.Property(c => c.StartedByName).HasMaxLength(PairCallRecord.NameMaxLength);
         call.HasIndex(c => new { c.TenantId, c.PairId, c.StartedAt });
+        call.HasIndex(c => new { c.TenantId, c.HandoverPending });
     }
 }

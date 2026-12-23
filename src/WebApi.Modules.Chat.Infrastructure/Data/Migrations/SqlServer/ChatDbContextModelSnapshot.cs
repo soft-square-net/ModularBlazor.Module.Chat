@@ -75,6 +75,9 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Sql
                     b.Property<DateTimeOffset?>("EndedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<bool>("HandoverPending")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("Hosted")
                         .HasColumnType("bit");
 
@@ -108,6 +111,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Sql
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "HandoverPending");
 
                     b.HasIndex("TenantId", "PairId", "StartedAt");
 
