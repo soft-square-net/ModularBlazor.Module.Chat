@@ -136,7 +136,7 @@
         <button type="button" role="tab" aria-selected="@(!_showChannels && !_showExternal)" class="mud-button-root mud-button-text mud-button-small @(_showChannels || _showExternal ? "" : "ch-active")" @onclick="() => { _showChannels = false; _showExternal = false; _showData = false; _showMod = false; }">@L["Chats"]</button>
         <button type="button" role="tab" aria-selected="@_showChannels" class="mud-button-root mud-button-text mud-button-small @(_showChannels ? "ch-active" : "")" @onclick="ShowChannelsAsync">@L["Channels"]</button>
         <button type="button" role="tab" aria-selected="@_showExternal" class="mud-button-root mud-button-text mud-button-small @(_showExternal ? "ch-active" : "")" @onclick="ShowExternalAsync">@L["Other organisations"]</button>
-        <button type="button" role="tab" aria-selected="@_showData" class="mud-button-root mud-button-text mud-button-small @(_showData ? "ch-active" : "")" @onclick="() => { _showData = true; _showChannels = false; _showExternal = false; _showMod = false; _eraseDone = null; }">@L["My data"]</button>
+        <button type="button" role="tab" aria-selected="@_showData" class="mud-button-root mud-button-text mud-button-small @(_showData ? "ch-active" : "")" @onclick="ShowMyDataAsync">@L["My data"]</button>
         @if (_canModerate)
         {
           <button type="button" role="tab" aria-selected="@_showMod" class="mud-button-root mud-button-text mud-button-small @(_showMod ? "ch-active" : "")" @onclick="ShowModerationAsync">@L["Moderation"]</button>
@@ -153,6 +153,18 @@
           <label><input type="checkbox" @bind="_eraseConfirm" /> @L["I understand this cannot be undone."]</label>
           <button type="button" class="mud-button-root mud-button-filled mud-button-error mud-button-small" @onclick="EraseAsync" disabled="@(Busy || !_eraseConfirm)">@L["Erase my messages"]</button>
           @if (_eraseDone is not null) { <p role="status">@_eraseDone</p> }
+          <hr />
+          <h3 class="mud-typography mud-typography-subtitle1">@L["My reports"]</h3>
+          <ul class="ch-list" aria-live="polite">
+            @foreach (var mine in _myReports)
+            {
+              <li>
+                <span class="ch-preview" dir="auto">@mine.TextCopy</span>
+                <span class="mn-muted" dir="auto">@ReasonText(mine.Reason) · @MyReportStatus(mine)</span>
+              </li>
+            }
+            @if (_myReports.Count == 0) { <li class="mn-muted ch-empty">@L["You have not reported anything."]</li> }
+          </ul>
         </div>
       }
       else if (_showMod)
@@ -196,7 +208,11 @@
               <li>
                 <span class="ch-name" dir="auto">@(hold.Scope == "user" ? L["Person"] : L["Chat"]): @hold.TargetName</span>
                 <span class="mn-muted" dir="auto">@hold.Reason</span>
-                @if (hold.Active) { <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReleaseAsync(hold)">@L["Release"]</button> }
+                @if (hold.Active)
+                {
+                  @if (hold.Scope == "conversation") { <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ExportHeldAsync(hold)">@L["Export chat"]</button> }
+                  <button type="button" class="mud-button-root mud-button-text mud-button-small" @onclick="() => ReleaseAsync(hold)">@L["Release"]</button>
+                }
                 else { <span class="mn-muted">@L["Released"]</span> }
               </li>
             }
@@ -534,6 +550,39 @@
       _eraseConfirm = false;
       await LoadChatsAsync();
       if (_current is not null) await ReloadMessagesAsync();
+    });
+  }
+
+  private List<MyReportDto> _myReports = [];
+
+  private async Task ShowMyDataAsync()
+  {
+    _showData = true;
+    _showChannels = false;
+    _showExternal = false;
+    _showMod = false;
+    _eraseDone = null;
+    await RunAsync(LoadMyReportsAsync);
+  }
+
+  private async Task LoadMyReportsAsync() => _myReports = [.. await Api.ListMyReportsAsync(50)];
+
+  private string MyReportStatus(MyReportDto report) => report.Status switch
+  {
+    "removed" => L["The moderators removed the message."].Value,
+    "dismissed" => L["The moderators looked at it and took no action."].Value,
+    _ => L["Waiting for the moderators."].Value
+  };
+
+  private async Task ExportHeldAsync(HoldDto hold)
+  {
+    if (string.IsNullOrWhiteSpace(_modReason)) { Error = L["Say why you need to read the conversation."].Value; return; }
+    await RunAsync(async () =>
+    {
+      var data = await Api.ExportHeldChatAsync(hold.Id, new ExportHeldRequest { Reason = _modReason });
+      var json = System.Text.Json.JsonSerializer.Serialize(data, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+      await JS.InvokeVoidAsync("chatDownload", $"held-chat-{data.ConversationId}.json", json);
+      _audit = [.. await Api.ListAuditAsync(50)];
     });
   }
 
@@ -913,6 +962,13 @@
     if (message.Type == "chat.call")
     {
       if (message.Read<LiveCall>() is { } signal) await OnCallSignalAsync(signal);
+      await InvokeAsync(StateHasChanged);
+      return;
+    }
+    if (message.Type == "chat.report-resolved")
+    {
+      if (_showData) await LoadMyReportsAsync();
+      _callNote = L["The moderators dealt with your report. See My data."].Value;
       await InvokeAsync(StateHasChanged);
       return;
     }

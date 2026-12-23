@@ -81,6 +81,18 @@ public sealed class ReleaseHold : IEndpoint
         (await sender.Send(new ReleaseHoldCommand(id), ct)).ToNoContentResult();
 }
 
+public sealed record ExportHeldRequest(string Reason);
+
+/// <summary>POST /moderation/holds/{id}/export: the whole conversation under an active hold, for the legal team, with a stated reason. Audited.</summary>
+public sealed class ExportHeldChat : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder moderation) =>
+        moderation.MapPost("/holds/{id:int}/export", HandleAsync).RequirePermission(ChatPermissions.Audit).WithName("Chat_ExportHeldChat");
+
+    private static async Task<Results<Ok<HeldChatExportDto>, ProblemHttpResult>> HandleAsync(int id, ExportHeldRequest request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new ExportHeldChatCommand(id, request.Reason), ct)).ToOkResult();
+}
+
 /// <summary>GET /moderation/audit: who read, removed, held or erased what, and why.</summary>
 public sealed class ListAudit : IEndpoint
 {
@@ -99,6 +111,16 @@ public sealed class ExportMyData : IEndpoint
 
     private static async Task<Results<Ok<ExportDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
         (await sender.Send(new ExportMyDataQuery(), ct)).ToOkResult();
+}
+
+/// <summary>GET /me/reports: the reports the caller made and what became of them.</summary>
+public sealed class ListMyReports : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder me) =>
+        me.MapGet("/reports", HandleAsync).RequirePermission(ChatPermissions.Read).WithName("Chat_ListMyReports");
+
+    private static async Task<Results<Ok<IReadOnlyList<MyReportDto>>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct, int take = 50) =>
+        (await sender.Send(new ListMyReportsQuery(take), ct)).ToOkResult();
 }
 
 /// <summary>POST /me/erase: erases the caller's messages (tombstones); chats under a legal hold wait until it is released.</summary>

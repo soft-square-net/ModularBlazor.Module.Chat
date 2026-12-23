@@ -57,7 +57,7 @@ public sealed class ModerationFlow : IDisposable
     {
         var id = await SeedAsync();
         await using var context = _database.For("acme");
-        var handler = new ReportMessageHandler(new EfRepository<Conversation>(context), new EfRepository<Message>(context), new EfRepository<MessageReport>(context), As("b"), _clock);
+        var handler = new ReportMessageHandler(new EfRepository<Conversation>(context), new EfRepository<Message>(context), new EfRepository<MessageReport>(context), As("b"), _clock, Options.Create(new ChatOptions()));
 
         (await handler.Handle(new ReportMessageCommand(id, 1, "abuse", "rude"), Ct)).IsSuccess.ShouldBeTrue();
         (await handler.Handle(new ReportMessageCommand(id, 1, "abuse", "again"), Ct)).IsSuccess.ShouldBeTrue(); // same answer, no second row
@@ -83,7 +83,7 @@ public sealed class ModerationFlow : IDisposable
         var guard = new HoldGuard(holds);
         var eraser = new MessageEraser(messages, chats, guard, _clock, Live);
 
-        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 1, "spam", null), Ct);
+        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock, Options.Create(new ChatOptions())).Handle(new ReportMessageCommand(id, 1, "spam", null), Ct);
         var reportId = (await reports.ListAsync(new ReportsSpec("open", 1), Ct)).Single().Id;
         var holdId = (await new CreateHoldHandler(holds, chats, audit, As("mod"), _clock).Handle(new CreateHoldCommand("conversation", id.ToString(), "case 12"), Ct)).Value;
 
@@ -111,7 +111,7 @@ public sealed class ModerationFlow : IDisposable
         new MessagesToPurgeSpec(cutoff, 500, heldChats, heldUsers).Evaluate(await messages.ListAsync(Ct)).Select(m => m.SenderId).ShouldBe(["b"]); // b's reply, now that nothing is held
 
         // everything was audited
-        var again = await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 3, "spam", null), Ct);
+        var again = await new ReportMessageHandler(chats, messages, reports, As("b"), _clock, Options.Create(new ChatOptions())).Handle(new ReportMessageCommand(id, 3, "spam", null), Ct);
         again.Status.ShouldBe(ResultStatus.Invalid); // b cannot report b
         var audits = await new EfRepository<AuditEntry>(context).ListAsync(new AuditSpec(50), Ct);
         audits.Select(a => a.Action).ShouldBe(["erase.done", "hold.release", "erase.pending", "hold.create"], ignoreOrder: true);
@@ -126,7 +126,7 @@ public sealed class ModerationFlow : IDisposable
         var messages = new EfRepository<Message>(context);
         var reports = new EfRepository<MessageReport>(context);
         var audit = new AuditWriter(new EfRepository<AuditEntry>(context), As("mod"), _clock);
-        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock).Handle(new ReportMessageCommand(id, 2, "illegal", null), Ct);
+        await new ReportMessageHandler(chats, messages, reports, As("b"), _clock, Options.Create(new ChatOptions())).Handle(new ReportMessageCommand(id, 2, "illegal", null), Ct);
         var reportId = (await reports.ListAsync(new ReportsSpec("open", 1), Ct)).Single().Id;
 
         var read = new ReadContextHandler(reports, messages, audit);
@@ -140,5 +140,61 @@ public sealed class ModerationFlow : IDisposable
         (await messages.FirstOrDefaultAsync(new MessageBySeqSpec(id, 2), Ct))!.IsDeleted.ShouldBeTrue();
         (await reports.ListAsync(new ReportsSpec("removed", 5), Ct)).Single().TextCopy.ShouldBe("second"); // the copy survives
         (await new EfRepository<AuditEntry>(context).ListAsync(new AuditSpec(10), Ct)).Select(a => a.Action).ShouldBe(["report.remove", "report.read-context"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ReportsAreLimitedForEachPersonEachHourAndTheReporterSeesWhatBecameOfThem()
+    {
+        var id = await SeedAsync();
+        await using var context = _database.For("acme");
+        var chats = new EfRepository<Conversation>(context);
+        var messages = new EfRepository<Message>(context);
+        var reports = new EfRepository<MessageReport>(context);
+        var options = Options.Create(new ChatOptions { MaxReportsPerHour = 1 });
+        var report = new ReportMessageHandler(chats, messages, reports, As("b"), _clock, options);
+
+        (await report.Handle(new ReportMessageCommand(id, 1, "spam", null), Ct)).IsSuccess.ShouldBeTrue();
+        (await report.Handle(new ReportMessageCommand(id, 1, "spam", null), Ct)).IsSuccess.ShouldBeTrue(); // the same report again: same answer, not counted
+        (await report.Handle(new ReportMessageCommand(id, 2, "spam", null), Ct)).Status.ShouldBe(ResultStatus.Conflict); // a second one within the hour
+        (await new ReportMessageHandler(chats, messages, reports, As("a"), _clock, options).Handle(new ReportMessageCommand(id, 3, "spam", null), Ct)).IsSuccess.ShouldBeTrue(); // the limit is for each person
+        _clock.Now = _clock.Now.AddMinutes(61);
+        (await report.Handle(new ReportMessageCommand(id, 2, "abuse", null), Ct)).IsSuccess.ShouldBeTrue(); // an hour later b can report again
+
+        // the reporter lists their own reports, with the status
+        var reportId = (await reports.ListAsync(new ReportsSpec("open", 10), Ct)).First(r => r.ReporterId == "b" && r.Seq == 1).Id;
+        var audit = new AuditWriter(new EfRepository<AuditEntry>(context), As("mod"), _clock);
+        await new ResolveReportHandler(reports, chats, messages, new HoldGuard(new EfRepository<LegalHold>(context)), audit, As("mod"), Live, _clock)
+            .Handle(new ResolveReportCommand(reportId, "dismiss", "fine"), Ct);
+        var mine = (await new ListMyReportsHandler(reports, As("b"), options).Handle(new ListMyReportsQuery(), Ct)).Value;
+        mine.Select(r => (r.Seq, r.Status)).ShouldBe([(1L, "dismissed"), (2L, "open")], ignoreOrder: true);
+        (await new ListMyReportsHandler(reports, As("a"), options).Handle(new ListMyReportsQuery(), Ct)).Value.Select(r => r.Seq).ShouldBe([3L]);
+    }
+
+    [Fact]
+    public async Task AHeldChatCanBeExportedWithAReasonAndTheExportIsAudited()
+    {
+        var id = await SeedAsync();
+        await using var context = _database.For("acme");
+        var chats = new EfRepository<Conversation>(context);
+        var holds = new EfRepository<LegalHold>(context);
+        var audit = new AuditWriter(new EfRepository<AuditEntry>(context), As("mod"), _clock);
+        var userNames = Substitute.For<IUserNames>();
+        userNames.ResolveAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns<Task<IReadOnlyList<UserDisplayName>>>(_ => throw new UserNamesUnavailableException("down"));
+        var names = new ChatNames(userNames);
+        var export = new ExportHeldChatHandler(holds, chats, new EfRepository<Message>(context), names, audit, As("mod"), _clock);
+        var holdId = (await new CreateHoldHandler(holds, chats, audit, As("mod"), _clock).Handle(new CreateHoldCommand("conversation", id.ToString(), "case 12"), Ct)).Value;
+        var userHold = (await new CreateHoldHandler(holds, chats, audit, As("mod"), _clock).Handle(new CreateHoldCommand("user", "a", "case 13"), Ct)).Value;
+
+        (await export.Handle(new ExportHeldChatCommand(holdId, " "), Ct)).Status.ShouldBe(ResultStatus.Invalid); // a reason is needed
+        (await export.Handle(new ExportHeldChatCommand(userHold, "legal"), Ct)).Status.ShouldBe(ResultStatus.Invalid); // only a chat hold
+        (await export.Handle(new ExportHeldChatCommand(9999, "legal"), Ct)).Status.ShouldBe(ResultStatus.NotFound);
+
+        var exported = (await export.Handle(new ExportHeldChatCommand(holdId, "court order 4"), Ct)).Value;
+        exported.Messages.Select(m => (m.Seq, m.Text)).ShouldBe([(1L, "first"), (2L, "second"), (3L, "reply")]);
+        (exported.ConversationId, exported.ExportedBy, exported.Reason, exported.Truncated).ShouldBe((id, "mod", "court order 4", false));
+        (await new EfRepository<AuditEntry>(context).ListAsync(new AuditSpec(10), Ct)).Select(a => a.Action).ShouldContain("hold.export");
+
+        await new ReleaseHoldHandler(holds, audit, As("mod"), _clock).Handle(new ReleaseHoldCommand(holdId), Ct);
+        (await export.Handle(new ExportHeldChatCommand(holdId, "court order 4"), Ct)).Status.ShouldBe(ResultStatus.Conflict); // released: no longer exportable
     }
 }

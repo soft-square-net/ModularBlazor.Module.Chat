@@ -1,4 +1,5 @@
 using Ardalis.Specification;
+using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 
 namespace soft.square.net.WebApi.Modules.Chat.Core.ModerationAggregate;
 
@@ -17,6 +18,19 @@ public sealed class ReportOfSpec : SingleResultSpecification<MessageReport>
 {
     public ReportOfSpec(string reporterId, int conversationId, long seq) =>
         Query.Where(r => r.ReporterId == reporterId && r.ConversationId == conversationId && r.Seq == seq);
+}
+
+/// <summary>A person's own reports, newest first, so they can see what became of them.</summary>
+public sealed class ReportsOfReporterSpec : Specification<MessageReport>
+{
+    public ReportsOfReporterSpec(string reporterId, int take) => Query.Where(r => r.ReporterId == reporterId).AsNoTracking().OrderByDescending(r => r.Id).Take(take);
+}
+
+/// <summary>Every message of a conversation, oldest first, for a moderator's audited export of a held chat.</summary>
+public sealed class AllMessagesOfConversationSpec : Specification<Message>
+{
+    public AllMessagesOfConversationSpec(int conversationId, int take) =>
+        Query.Where(m => m.ConversationId == conversationId).AsNoTracking().OrderBy(m => m.Seq).Take(take);
 }
 
 public sealed class ActiveHoldsSpec : Specification<LegalHold>

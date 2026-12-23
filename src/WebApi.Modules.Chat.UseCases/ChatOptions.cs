@@ -24,6 +24,9 @@ public sealed class ChatOptions
     /// <summary>Mail people about their new notices, one mail per person per pass (members can still switch the kind off in their mail choices). Off by default.</summary>
     public bool MailDigest { get; set; }
 
+    /// <summary>The most reports one person can make in an hour; 0 switches the limit off. Stops report floods against moderators.</summary>
+    public int MaxReportsPerHour { get; set; } = 20;
+
     /// <summary>Seconds a heartbeat keeps a person "online".</summary>
     public int PresenceSeconds { get; set; } = 75;
 

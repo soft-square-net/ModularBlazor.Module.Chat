@@ -70,6 +70,12 @@ public sealed class ChatLive(IServiceProvider services)
         chat.Kind != ConversationKind.Direct ? Task.CompletedTask
             : SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != userId), PeerReadType, new { conversationId = chat.Id, userId, seq }, null, ct);
 
+    public const string ReportResolvedType = "chat.report-resolved";
+
+    /// <summary>Tells the person who made a report that the moderators dealt with it (dismissed, or the message removed). Says nothing about the other person.</summary>
+    public Task ReportResolvedAsync(string reporterId, int reportId, string status, CancellationToken ct) =>
+        SendAsync([reporterId], ReportResolvedType, new { reportId, status }, null, ct);
+
     public Task InvitationAsync(string userId, CancellationToken ct) =>
         SendAsync([userId], InvitationType, new { }, null, ct);
 

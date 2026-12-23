@@ -61,9 +61,11 @@ public sealed class ChatRoutes : ICarterModule
         Moderations.ListHolds.Map(moderation);
         Moderations.CreateHold.Map(moderation);
         Moderations.ReleaseHold.Map(moderation);
+        Moderations.ExportHeldChat.Map(moderation);
         Moderations.ListAudit.Map(moderation);
         var mine = app.MapGroup("/me").WithTags("MyData").AddEndpointFilter<ChatProblemsFilter>();
         Moderations.ExportMyData.Map(mine);
+        Moderations.ListMyReports.Map(mine);
         Moderations.EraseMyMessages.Map(mine);
 
         var calls = app.MapGroup("/calls").WithTags("Calls").AddEndpointFilter<ChatProblemsFilter>();
