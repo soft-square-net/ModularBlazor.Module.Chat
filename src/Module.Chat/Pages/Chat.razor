@@ -161,6 +161,7 @@
               <li>
                 <span class="ch-preview" dir="auto">@mine.TextCopy</span>
                 <span class="mn-muted" dir="auto">@ReasonText(mine.Reason) · @MyReportStatus(mine)</span>
+                @if (mine.PeerOutcome.Length > 0) { <span class="mn-muted" dir="auto">@PeerOutcomeText(mine)</span> }
               </li>
             }
             @if (_myReports.Count == 0) { <li class="mn-muted ch-empty">@L["You have not reported anything."]</li> }
@@ -570,6 +571,10 @@
   }
 
   private async Task LoadMyReportsAsync() => _myReports = [.. await Api.ListMyReportsAsync(50)];
+
+  private string PeerOutcomeText(MyReportDto report) => report.PeerOutcome == "removed"
+    ? L["The other organisation removed the message."].Value
+    : L["The other organisation looked at it and took no action."].Value;
 
   private string MyReportStatus(MyReportDto report) => report.Status switch
   {

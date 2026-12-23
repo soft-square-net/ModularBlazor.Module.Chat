@@ -125,6 +125,8 @@
   "The moderators dealt with your report. See My data.": "تعامل المشرفون مع بلاغك. راجع «بياناتي».",
   "Export chat": "تصدير المحادثة",
   "Another organisation": "مؤسسة أخرى",
+  "The other organisation removed the message.": "أزالت المؤسسة الأخرى الرسالة.",
+  "The other organisation looked at it and took no action.": "نظرت المؤسسة الأخرى في البلاغ ولم تتخذ إجراءً.",
   "Released": "رُفع",
   "No holds.": "لا حجوزات.",
   "Audit log": "سجل التدقيق",

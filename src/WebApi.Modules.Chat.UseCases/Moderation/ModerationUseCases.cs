@@ -100,8 +100,35 @@ public sealed class ReceiveExternalReportHandler(IReadRepository<Conversation> c
     }
 }
 
+/// <summary>
+/// Run in the reporting organisation's scope: what the other organisation's moderators decided about a report that was sent to them.
+/// It is kept on the local report(s) of that message and the reporter gets the live notice. (Internal.)
+/// </summary>
+public sealed record ReceiveExternalReportOutcomeCommand(string PairId, string FromTenant, string ExternalId, string Outcome) : ICommand<Result>;
+
+public sealed class ReceiveExternalReportOutcomeHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, ChatLive live)
+    : ICommandHandler<ReceiveExternalReportOutcomeCommand, Result>
+{
+    public async ValueTask<Result> Handle(ReceiveExternalReportOutcomeCommand command, CancellationToken ct)
+    {
+        if (command.Outcome is not ("dismissed" or "removed")) return Result.Invalid(new ValidationError(nameof(command.Outcome), "dismissed or removed."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
+        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant) return Result.NotFound();
+        var message = await messages.FirstOrDefaultAsync(new MessageByExternalIdSpec(chat.Id, command.ExternalId), ct);
+        if (message is null) return Result.NotFound("Message not found.");
+        foreach (var report in await reports.ListAsync(new ReportsOfMessageSpec(chat.Id, message.Seq), ct))
+        {
+            if (report.ReporterId.StartsWith(ReceiveExternalReportHandler.ReporterPrefix, StringComparison.Ordinal) || report.PeerOutcome.Length > 0) continue;
+            report.RecordPeerOutcome(command.Outcome);
+            await reports.UpdateAsync(report, ct);
+            await live.ReportResolvedAsync(report.ReporterId, report.Id, report.Status, ct);
+        }
+        return Result.Success();
+    }
+}
+
 /// <summary>A person's own report and what became of it (open, dismissed or removed). The reported person is not named.</summary>
-public sealed record MyReportDto(int Id, int ConversationId, long Seq, string Reason, string TextCopy, DateTimeOffset CreatedAt, string Status, DateTimeOffset? ResolvedAt);
+public sealed record MyReportDto(int Id, int ConversationId, long Seq, string Reason, string TextCopy, DateTimeOffset CreatedAt, string Status, DateTimeOffset? ResolvedAt, string PeerOutcome);
 
 public sealed record ListMyReportsQuery(int Take = 50) : IQuery<Result<IReadOnlyList<MyReportDto>>>;
 
@@ -112,7 +139,7 @@ public sealed class ListMyReportsHandler(IReadRepository<MessageReport> reports,
     {
         if (access.UserId is not { Length: > 0 } me) return Result<IReadOnlyList<MyReportDto>>.Unauthorized("Sign in first.");
         var list = await reports.ListAsync(new ReportsOfReporterSpec(me, Math.Clamp(query.Take, 1, options.Value.MaxPageSize)), ct);
-        return Result<IReadOnlyList<MyReportDto>>.Success([.. list.Select(r => new MyReportDto(r.Id, r.ConversationId, r.Seq, r.Reason, r.TextCopy, r.CreatedAt, r.Status, r.ResolvedAt))]);
+        return Result<IReadOnlyList<MyReportDto>>.Success([.. list.Select(r => new MyReportDto(r.Id, r.ConversationId, r.Seq, r.Reason, r.TextCopy, r.CreatedAt, r.Status, r.ResolvedAt, r.PeerOutcome))]);
     }
 }
 
@@ -140,7 +167,7 @@ public sealed record ResolveReportCommand(int Id, string Action, string? Note) :
 /// Refused while the conversation or the sender is under a legal hold. Audited.
 /// </summary>
 public sealed class ResolveReportHandler(IRepository<MessageReport> reports, IRepository<Conversation> chats, IRepository<Message> messages, HoldGuard holds,
-    AuditWriter audit, IAccessScopes access, ChatLive live, TimeProvider clock) : ICommandHandler<ResolveReportCommand, Result>
+    AuditWriter audit, IAccessScopes access, ChatLive live, TimeProvider clock, IExternalPeers? peers = null, ITenantContext? tenant = null) : ICommandHandler<ResolveReportCommand, Result>
 {
     public async ValueTask<Result> Handle(ResolveReportCommand command, CancellationToken ct)
     {
@@ -169,7 +196,22 @@ public sealed class ResolveReportHandler(IRepository<MessageReport> reports, IRe
         await reports.UpdateAsync(report, ct);
         await audit.WriteAsync($"report.{command.Action}", $"report:{report.Id} chat:{report.ConversationId} #{report.Seq}", command.Note, ct);
         if (!report.ReporterId.StartsWith(ReceiveExternalReportHandler.ReporterPrefix, StringComparison.Ordinal)) await live.ReportResolvedAsync(report.ReporterId, report.Id, report.Status, ct);
+        else await TellReportingOrganisationAsync(report, ct);
         return Result.Success();
+    }
+
+    /// <summary>The report came from the other side of an external chat: tell that organisation what was decided (best effort; never names the moderator).</summary>
+    private async Task TellReportingOrganisationAsync(MessageReport report, CancellationToken ct)
+    {
+        if (peers is null || tenant?.TenantId is not { } mine) return;
+        try
+        {
+            var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(report.ConversationId), ct);
+            var message = await messages.FirstOrDefaultAsync(new MessageBySeqSpec(report.ConversationId, report.Seq), ct);
+            if (chat?.Kind != ConversationKind.External || chat.PeerTenantId is not { } peerTenant || message is null || message.ExternalId.Length == 0) return;
+            await peers.SendAsync(peerTenant, new ReceiveExternalReportOutcomeCommand(chat.Key[2..], mine, message.ExternalId, report.Status), ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* the decision stands here; the other organisation may be down */ }
     }
 }
 

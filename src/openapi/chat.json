@@ -2368,7 +2368,8 @@
           "textCopy",
           "createdAt",
           "status",
-          "resolvedAt"
+          "resolvedAt",
+          "peerOutcome"
         ],
         "type": "object",
         "properties": {
@@ -2403,6 +2404,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "peerOutcome": {
+            "type": "string"
           }
         }
       },

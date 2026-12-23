@@ -48,7 +48,19 @@ public sealed class MessageReport : AggregateRoot<int>, ITenantOwned
     public DateTimeOffset? ResolvedAt { get; private set; }
     public string ResolutionNote { get; private set; } = "";
 
+    /// <summary>
+    /// What the other organisation's moderators did with the report this person's report was sent to (an external chat):
+    /// empty (nothing known), dismissed or removed. It says nothing about who decided.
+    /// </summary>
+    public string PeerOutcome { get; private set; } = "";
+
     public bool IsOpen => Status == "open";
+
+    public void RecordPeerOutcome(string outcome)
+    {
+        if (outcome is not ("dismissed" or "removed")) throw new DomainException("The other organisation dismissed the report or removed the message.");
+        PeerOutcome = outcome;
+    }
 
     public void Resolve(string status, string by, string? note, DateTimeOffset now)
     {

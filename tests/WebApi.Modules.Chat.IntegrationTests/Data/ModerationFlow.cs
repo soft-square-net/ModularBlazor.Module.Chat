@@ -268,4 +268,70 @@ public sealed class ModerationFlow : IDisposable
             (await receive.Handle(new ReceiveExternalReportCommand(pair, "globex", "g1", "ext-1", "spam", null), Ct)).Status.ShouldBe(ResultStatus.NotFound);
         }
     }
+
+    [Fact]
+    public async Task WhatTheOtherOrganisationDecidedIsToldBackAndKeptOnTheReportersReport()
+    {
+        const string pair = "pair88";
+        string externalId;
+        int acmeChat;
+        await using (var globex = _database.For("globex"))
+        {
+            var chat = Conversation.StartExternal("g1", pair, "acme", "a", "Ann", _clock.Now);
+            await new EfRepository<Conversation>(globex).AddAsync(chat, Ct);
+            var own = chat.Post("g1", "rude", _clock.Now);
+            await new EfRepository<Message>(globex).AddAsync(own, Ct);
+            await new EfRepository<Conversation>(globex).UpdateAsync(chat, Ct);
+            externalId = own.ExternalId;
+        }
+        await using (var acme = _database.For("acme"))
+        {
+            var chat = Conversation.StartExternal("a", pair, "globex", "g1", "Gina", _clock.Now);
+            await new EfRepository<Conversation>(acme).AddAsync(chat, Ct);
+            acmeChat = chat.Id;
+            await new EfRepository<Message>(acme).AddAsync(chat.ReceiveExternal(null, externalId, "rude", false, _clock.Now, _clock.Now), Ct);
+            await new EfRepository<Conversation>(acme).UpdateAsync(chat, Ct);
+        }
+        // acme's person reported it (the local report), and globex holds the report from "external:acme"
+        await using (var acme = _database.For("acme"))
+            await new ReportMessageHandler(new EfRepository<Conversation>(acme), new EfRepository<Message>(acme), new EfRepository<MessageReport>(acme), As("a"), _clock, Options.Create(new ChatOptions()))
+                .Handle(new ReportMessageCommand(acmeChat, 1, "abuse", null), Ct);
+        int globexReport;
+        await using (var globex = _database.For("globex"))
+        {
+            await new ReceiveExternalReportHandler(new EfRepository<Conversation>(globex), new EfRepository<Message>(globex), new EfRepository<MessageReport>(globex), _clock, Options.Create(new ChatOptions()))
+                .Handle(new ReceiveExternalReportCommand(pair, "acme", "a", externalId, "abuse", null), Ct);
+            globexReport = (await new EfRepository<MessageReport>(globex).ListAsync(Ct)).Single().Id;
+        }
+
+        // globex's moderator removes the message: globex sends the outcome through the door
+        ReceiveExternalReportOutcomeCommand? sent = null;
+        var peers = Substitute.For<IExternalPeers>();
+        peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => { sent = call.ArgAt<ICommand<Result<Result>>>(1) as ReceiveExternalReportOutcomeCommand; return Result.Success(); });
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.TenantId.Returns("globex");
+        await using (var globex = _database.For("globex"))
+        {
+            var audit = new AuditWriter(new EfRepository<AuditEntry>(globex), As("gmod"), _clock);
+            var resolve = new ResolveReportHandler(new EfRepository<MessageReport>(globex), new EfRepository<Conversation>(globex), new EfRepository<Message>(globex),
+                new HoldGuard(new EfRepository<LegalHold>(globex)), audit, As("gmod"), Live, _clock, peers, tenant);
+            (await resolve.Handle(new ResolveReportCommand(globexReport, "remove", "gone"), Ct)).IsSuccess.ShouldBeTrue();
+        }
+        sent.ShouldNotBeNull();
+        (sent.PairId, sent.FromTenant, sent.ExternalId, sent.Outcome).ShouldBe((pair, "globex", externalId, "removed"));
+
+        // acme takes it: the reporter's report keeps the outcome, repeated or from a wrong tenant changes nothing
+        await using (var acme = _database.For("acme"))
+        {
+            var reports = new EfRepository<MessageReport>(acme);
+            var receive = new ReceiveExternalReportOutcomeHandler(new EfRepository<Conversation>(acme), new EfRepository<Message>(acme), reports, Live);
+            (await receive.Handle(sent with { FromTenant = "initech" }, Ct)).Status.ShouldBe(ResultStatus.NotFound);
+            (await receive.Handle(sent with { Outcome = "maybe" }, Ct)).Status.ShouldBe(ResultStatus.Invalid);
+            (await receive.Handle(sent, Ct)).IsSuccess.ShouldBeTrue();
+            (await receive.Handle(sent with { Outcome = "dismissed" }, Ct)).IsSuccess.ShouldBeTrue(); // the first outcome stays
+            var mine = (await new ListMyReportsHandler(reports, As("a"), Options.Create(new ChatOptions())).Handle(new ListMyReportsQuery(), Ct)).Value.Single();
+            (mine.Status, mine.PeerOutcome).ShouldBe(("open", "removed"));
+        }
+    }
 }
