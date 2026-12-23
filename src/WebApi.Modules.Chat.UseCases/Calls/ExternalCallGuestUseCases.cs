@@ -230,7 +230,7 @@ public sealed class ReceiveCallGuestRemovedHandler(IReadRepository<Conversation>
 /// <summary>The calls this person was added to as a colleague and may join.</summary>
 public sealed record ListCallInvitationsQuery : ICommand<Result<IReadOnlyList<CallInvitationDto>>>;
 
-public sealed class ListCallInvitationsHandler(IReadRepository<ExternalCallGuest> guests, IReadRepository<Conversation> chats, IAccessScopes access)
+public sealed class ListCallInvitationsHandler(IReadRepository<ExternalCallGuest> guests, IReadRepository<Conversation> chats, IAccessScopes access, IReadRepository<ExternalBlock>? blocks = null)
     : ICommandHandler<ListCallInvitationsQuery, Result<IReadOnlyList<CallInvitationDto>>>
 {
     public async ValueTask<Result<IReadOnlyList<CallInvitationDto>>> Handle(ListCallInvitationsQuery query, CancellationToken ct)
@@ -240,7 +240,11 @@ public sealed class ListCallInvitationsHandler(IReadRepository<ExternalCallGuest
         foreach (var row in await guests.ListAsync(new MyCallInvitationsSpec(me), ct))
         {
             var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(row.PairId)), ct);
-            if (chat is { Kind: ConversationKind.External }) list.Add(new CallInvitationDto(row.PairId, chat.PeerName ?? ""));
+            if (chat is not { Kind: ConversationKind.External }) continue;
+            // A colleague who blocked the other organisation's person is not invited to a call with them.
+            if (blocks is not null && chat.PeerTenantId is { Length: > 0 } t && chat.PeerUserId is { Length: > 0 } u
+                && await blocks.FirstOrDefaultAsync(new BlockedSpec(me, t, u), ct) is not null) continue;
+            list.Add(new CallInvitationDto(row.PairId, chat.PeerName ?? ""));
         }
         return Result<IReadOnlyList<CallInvitationDto>>.Success(list);
     }
@@ -253,8 +257,8 @@ public sealed class ListCallInvitationsHandler(IReadRepository<ExternalCallGuest
 public sealed record JoinCallGuestRoomCommand(string PairId, string? Media) : ICommand<Result<RoomDto>>;
 
 public sealed class JoinCallGuestRoomHandler(IReadRepository<ExternalCallGuest> guests, IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies,
-    IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, IOptions<ChatOptions> options, TimeProvider clock, ITenantDirectory? directory = null)
-    : ICommandHandler<JoinCallGuestRoomCommand, Result<RoomDto>>
+    IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, IOptions<ChatOptions> options, TimeProvider clock, ITenantDirectory? directory = null,
+    IReadRepository<ExternalBlock>? blocks = null) : ICommandHandler<JoinCallGuestRoomCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(JoinCallGuestRoomCommand command, CancellationToken ct)
     {
@@ -268,6 +272,9 @@ public sealed class JoinCallGuestRoomHandler(IReadRepository<ExternalCallGuest> 
         var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
         if (chat is not { Kind: ConversationKind.External } || chat.PeerTenantId is not { Length: > 0 } other) return Result<RoomDto>.NotFound();
         if (!ExternalPolicy.AllowsGroupCalls(await policies.FirstOrDefaultAsync(new PolicySpec(), ct), other)) return Result<RoomDto>.Forbidden(ExternalCallGuests.Off);
+        // The colleague's own block list counts, not only the pair member's: someone who blocked that person is never put in a call with them.
+        if (blocks is not null && chat.PeerUserId is { Length: > 0 } peerUser && await blocks.FirstOrDefaultAsync(new BlockedSpec(me, other, peerUser), ct) is not null)
+            return Result<RoomDto>.Forbidden(ExternalCallGuests.Off);
 
         var who = (await names.ResolveAsync([me], ct)).GetValueOrDefault(me, me);
         if (LiveKit.HostTenant(mine, other) == mine)
