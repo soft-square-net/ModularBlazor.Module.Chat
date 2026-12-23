@@ -189,3 +189,67 @@ public sealed class ExternalBlock : AggregateRoot<int>, ITenantOwned
     public string BlockedUserId { get; private set; } = "";
     public DateTimeOffset CreatedAt { get; private set; }
 }
+
+public enum GuestDirection { Outgoing = 0, Incoming = 1 }
+
+public enum GuestStatus { Pending = 0, Accepted = 1, Declined = 2 }
+
+/// <summary>
+/// A colleague of one organisation added to the group call of an external pair (T8). Each organisation keeps its own rows:
+/// <b>Outgoing</b> = a colleague of ours that our pair member proposed; <b>Incoming</b> = a colleague of the other organisation
+/// that their pair member proposed. A colleague is in the call only after the pair member of the other side accepted, so nobody
+/// is shown to an organisation without a person of that organisation agreeing.
+/// </summary>
+public sealed class ExternalCallGuest : AggregateRoot<int>, ITenantOwned
+{
+    public const int PerPair = 10;
+    public const int PerRequest = 5;
+    public const int NameMaxLength = 100;
+    public const int UserIdMaxLength = 128;
+
+    private ExternalCallGuest() { } // EF Core
+
+    public ExternalCallGuest(string pairId, GuestDirection direction, string userId, string name, DateTimeOffset now)
+    {
+        PairId = pairId;
+        Direction = direction;
+        UserId = userId;
+        var clean = name.Trim();
+        Name = clean.Length == 0 ? userId : clean.Length > NameMaxLength ? clean[..NameMaxLength] : clean;
+        CreatedAt = now;
+    }
+
+    public string TenantId { get; set; } = "";
+    public string PairId { get; private set; } = "";
+    public GuestDirection Direction { get; private set; }
+
+    /// <summary>The colleague's id in their own organisation (ours for Outgoing, theirs for Incoming).</summary>
+    public string UserId { get; private set; } = "";
+
+    public string Name { get; private set; } = "";
+    public GuestStatus Status { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset? RespondedAt { get; private set; }
+
+    /// <summary>The pair member of this side answers a proposal of the other organisation.</summary>
+    public void Answer(bool accept, DateTimeOffset now)
+    {
+        if (Direction != GuestDirection.Incoming) throw new DomainException("Only the other organisation's proposal is answered here.");
+        Settle(accept, now);
+    }
+
+    /// <summary>The other organisation told us its answer about our colleague.</summary>
+    public void Answered(bool accepted, DateTimeOffset now)
+    {
+        if (Direction != GuestDirection.Outgoing) throw new DomainException("This proposal is not ours.");
+        Settle(accepted, now);
+    }
+
+    private void Settle(bool accept, DateTimeOffset now)
+    {
+        if (Status != GuestStatus.Pending) throw new DomainException("This request has been answered already.");
+        Status = accept ? GuestStatus.Accepted : GuestStatus.Declined;
+        RespondedAt = now;
+    }
+}
+

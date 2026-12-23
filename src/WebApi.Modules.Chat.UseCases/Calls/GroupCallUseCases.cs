@@ -106,7 +106,8 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
 public sealed record RequestExternalRoomTokenCommand(string PairId, string FromTenant, string FromUser, string DisplayName, string Media) : ICommand<Result<RoomDto>>;
 
 public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies, IReadRepository<ExternalBlock> blocks,
-    ITenantContext tenant, IOptions<ChatOptions> options, TimeProvider clock) : ICommandHandler<RequestExternalRoomTokenCommand, Result<RoomDto>>
+    ITenantContext tenant, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalCallGuest>? guests = null)
+    : ICommandHandler<RequestExternalRoomTokenCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(RequestExternalRoomTokenCommand command, CancellationToken ct)
     {
@@ -115,7 +116,11 @@ public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation
         if (tenant.TenantId is not { Length: > 0 } mine || LiveKit.HostTenant(mine, command.FromTenant) != mine) return Result<RoomDto>.Forbidden();
         if (!CallSignals.Media.Contains(command.Media)) return Result<RoomDto>.Invalid(new ValidationError("A call is audio or video."));
         var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
-        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant || chat.PeerUserId != command.FromUser) return Result<RoomDto>.NotFound();
+        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant) return Result<RoomDto>.NotFound();
+        // The pair's other person, or a colleague of theirs that our pair member accepted.
+        if (chat.PeerUserId != command.FromUser
+            && (guests is null || await guests.FirstOrDefaultAsync(new AcceptedOtherGuestSpec(command.PairId, command.FromUser), ct) is null))
+            return Result<RoomDto>.NotFound();
         if (!ExternalPolicy.AllowsGroupCalls(await policies.FirstOrDefaultAsync(new PolicySpec(), ct), command.FromTenant)) return Result<RoomDto>.Forbidden();
         var local = chat.Members.FirstOrDefault()?.UserId;
         if (local is null || await blocks.FirstOrDefaultAsync(new BlockedSpec(local, command.FromTenant, command.FromUser), ct) is not null) return Result<RoomDto>.Forbidden();

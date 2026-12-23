@@ -56,3 +56,19 @@ public sealed class ExternalBlockConfiguration : IEntityTypeConfiguration<Extern
         block.HasIndex(b => new { b.TenantId, b.UserId, b.BlockedTenantId, b.BlockedUserId }).IsUnique();
     }
 }
+
+public sealed class ExternalCallGuestConfiguration : IEntityTypeConfiguration<ExternalCallGuest>
+{
+    public void Configure(EntityTypeBuilder<ExternalCallGuest> guest)
+    {
+        guest.ToTable("external_call_guests");
+        guest.Property(g => g.PairId).HasMaxLength(40).IsRequired();
+        guest.Property(g => g.Direction).HasConversion<int>();
+        guest.Property(g => g.Status).HasConversion<int>();
+        guest.Property(g => g.UserId).HasMaxLength(DataSchemaConstants.UserIdLength).IsRequired();
+        guest.Property(g => g.Name).HasMaxLength(ExternalCallGuest.NameMaxLength).IsRequired();
+        guest.HasIndex(g => new { g.TenantId, g.PairId, g.Direction });
+        guest.HasIndex(g => new { g.TenantId, g.UserId, g.Direction });
+    }
+}
+

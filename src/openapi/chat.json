@@ -823,6 +823,161 @@
         }
       }
     },
+    "/api/chat/external/call-guests": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_AddCallGuests",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallGuestsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallGuestDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/call-guests/{conversationId}": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_ListCallGuests",
+        "parameters": [
+          {
+            "name": "conversationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallGuestDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/call-guests/{id}/accept": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_AcceptCallGuest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallGuestDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/call-guests/{id}/decline": {
+      "post": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_DeclineCallGuest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallGuestDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/external/call-invitations": {
+      "get": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_ListCallInvitations",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CallInvitationDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/activity/badge": {
       "get": {
         "tags": [
@@ -1353,6 +1508,36 @@
         }
       }
     },
+    "/api/chat/calls/guest-room": {
+      "post": {
+        "tags": [
+          "Calls"
+        ],
+        "operationId": "Chat_JoinGuestRoom",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinGuestRoomRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/calls/history/{conversationId}": {
       "get": {
         "tags": [
@@ -1577,6 +1762,64 @@
           "peak": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "CallGuestDto": {
+        "required": [
+          "id",
+          "direction",
+          "name",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "direction": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "CallGuestsBody": {
+        "required": [
+          "conversationId",
+          "userIds"
+        ],
+        "type": "object",
+        "properties": {
+          "conversationId": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CallInvitationDto": {
+        "required": [
+          "pairId",
+          "with"
+        ],
+        "type": "object",
+        "properties": {
+          "pairId": {
+            "type": "string"
+          },
+          "with": {
+            "type": "string"
           }
         }
       },
@@ -2165,6 +2408,24 @@
         "properties": {
           "message": {
             "type": "string"
+          }
+        }
+      },
+      "JoinGuestRoomRequest": {
+        "required": [
+          "pairId",
+          "media"
+        ],
+        "type": "object",
+        "properties": {
+          "pairId": {
+            "type": "string"
+          },
+          "media": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
