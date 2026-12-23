@@ -138,6 +138,15 @@ and open **Chat** for the Chat page; the API is browsable at http://localhost:50
 
 Data stays in the Docker volume `chat-playground-data` and in `playground/.data`; delete both to start over.
 
+**Trying a chat with another organisation.** There is no seed for it: a pair needs the real user ids of two people, and those exist only after they have signed in. Use the real flow instead:
+
+1. Sign in on http://localhost:5070 (tenant `acme`, account `acme-admin@modular.local`), open **Chat** and its **Other organisations** tab. It shows the handle form, the invitation form and your organisation's rule; the rule is off until you switch **Allow chats with other organisations** on and save.
+2. Pick a handle, tick "People in other organisations can find me by this handle" and save.
+3. Sign out, sign in again with tenant `globex` as `editor@modular.local` (a member of both tenants, with `chat.*` in `globex`), switch the rule on there too, and invite the `acme` handle.
+4. Back as the `acme` admin, the invitation shows under **Other organisations**; accept it and the chat opens in both lists, marked with the other organisation's name.
+
+Checked in the in-app browser on 2026-12-23: the playground starts, the dev admin signs in, and the Chat page and the Other organisations tab (handle, invitation and rule forms, pending invitation) load in `acme`. Steps 3 and 4 and everything with calls were not walked through in this check, and the pane blocks the microphone and camera, so media needs a real device.
+
 ## Branches
 
 Trunk-based: `main` always builds an installable module; short-lived `feat/...` and `fix/...` branches; a release is
