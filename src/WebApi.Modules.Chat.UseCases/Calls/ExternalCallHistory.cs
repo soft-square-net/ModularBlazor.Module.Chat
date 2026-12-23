@@ -44,17 +44,57 @@ public sealed class RecordPairCallEventHandler(IReadRepository<Conversation> cha
             case "room_finished" when open is not null:
                 open.Ended(command.At);
                 await calls.UpdateAsync(open, ct);
-                await HandOverAsync(open, other, ct);
+                await PairCallHandover.TryAsync(peers, calls, mine, open, other, ct);
                 break;
         }
         return Result.Success();
     }
 
-    private async Task HandOverAsync(PairCallRecord record, string other, CancellationToken ct)
+}
+
+/// <summary>
+/// Hands a finished call to the other organisation. Done when the room ends, and again by the outbox job while the other organisation
+/// cannot be reached ("unavailable"). Any other answer is final (they have it, or will never take it), so the record stops waiting.
+/// </summary>
+internal static class PairCallHandover
+{
+    /// <summary>After this long a call that could not be handed over is given up on.</summary>
+    public static readonly TimeSpan GiveUpAfter = TimeSpan.FromDays(7);
+
+    public static async Task<bool> TryAsync(IExternalPeers? peers, IRepository<PairCallRecord> calls, string mine, PairCallRecord record, string other, CancellationToken ct)
     {
-        if (peers is null) return;
-        try { await peers.SendAsync(other, new ReceiveExternalCallRecordCommand(record.PairId, tenant.TenantId!, record.StartedBy, record.StartedByName, record.StartedAt, record.EndedAt, record.Peak), ct); }
-        catch (Exception) when (!ct.IsCancellationRequested) { /* the host keeps its record; the other side misses this one */ }
+        if (peers is null) return false;
+        Result<Result> answer;
+        try { answer = await peers.SendAsync(other, new ReceiveExternalCallRecordCommand(record.PairId, mine, record.StartedBy, record.StartedByName, record.StartedAt, record.EndedAt, record.Peak), ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
+        if (answer.Status == ResultStatus.Unavailable) return false;
+        record.HandedOver();
+        await calls.UpdateAsync(record, ct);
+        return true;
+    }
+}
+
+/// <summary>
+/// The outbox job's second errand: sends finished calls the other organisation did not get yet (it was down at the end of the call).
+/// Gives up on a call after a week. Returns how many were delivered. Safe to repeat: the other side keeps a call once.
+/// </summary>
+public sealed record RetryPairCallHandoversCommand(int Batch = 20) : ICommand<Result<int>>;
+
+public sealed class RetryPairCallHandoversHandler(IRepository<PairCallRecord> calls, IReadRepository<Conversation> chats, ITenantContext tenant, TimeProvider clock, IExternalPeers? peers = null)
+    : ICommandHandler<RetryPairCallHandoversCommand, Result<int>>
+{
+    public async ValueTask<Result<int>> Handle(RetryPairCallHandoversCommand command, CancellationToken ct)
+    {
+        if (peers is null || tenant.TenantId is not { Length: > 0 } mine) return Result<int>.Success(0);
+        var delivered = 0;
+        foreach (var record in await calls.ListAsync(new PendingHandoverSpec(Math.Clamp(command.Batch, 1, 100)), ct))
+        {
+            var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(record.PairId)), ct);
+            var tooOld = clock.GetUtcNow() - (record.EndedAt ?? record.StartedAt) > PairCallHandover.GiveUpAfter;
+            if (chat?.PeerTenantId is not { Length: > 0 } other || tooOld) { record.HandedOver(); await calls.UpdateAsync(record, ct); continue; }
+            if (await PairCallHandover.TryAsync(peers, calls, mine, record, other, ct)) delivered++;
+        }
+        return Result<int>.Success(delivered);
     }
 }
 

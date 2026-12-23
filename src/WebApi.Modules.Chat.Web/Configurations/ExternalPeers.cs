@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using soft.square.net.WebApi.Contracts.Tenancy;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
 using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web.Configurations;
@@ -58,6 +59,8 @@ internal sealed class ExternalOutbox(IServiceProvider services, ITenantDirectory
                         await using var scope = services.CreateTenantScope(tenant);
                         var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new PushPendingExternalCommand(), stoppingToken);
                         if (result.IsSuccess && result.Value > 0) _log.LogInformation("Chat outbox of {Tenant}: {Count} messages delivered.", tenant.Id, result.Value);
+                        var calls = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RetryPairCallHandoversCommand(), stoppingToken);
+                        if (calls.IsSuccess && calls.Value > 0) _log.LogInformation("Chat outbox of {Tenant}: {Count} finished calls handed over.", tenant.Id, calls.Value);
                     }
                     catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                     {
