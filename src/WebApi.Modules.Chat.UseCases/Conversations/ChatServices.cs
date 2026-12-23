@@ -57,6 +57,10 @@ public sealed class ChatLive(IServiceProvider services)
     public Task GroupCallAsync(Conversation chat, string from, object notice) =>
         SendAsync(chat.Members.Select(m => m.UserId).Where(u => u != from), GroupCallType, notice, null, CancellationToken.None);
 
+    /// <summary>Rings colleagues who were added to the call of an external chat (T8). Same notice as a group call; the page joins them by the pair, not by a chat they are not in.</summary>
+    public Task GuestRingAsync(IEnumerable<string> userIds, object notice) =>
+        SendAsync(userIds, GroupCallType, notice, null, CancellationToken.None);
+
     public const string TypingType = "chat.typing";
     public const string PeerReadType = "chat.peer-read";
 

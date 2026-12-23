@@ -287,5 +287,57 @@ public class ExternalGroupCallHandlers
         _clock.Advance(ExternalRingThrottle.Gap + TimeSpan.FromSeconds(1));
         (await handler.Handle(RingFrom(), Ct)).IsSuccess.ShouldBeTrue();
     }
-}
 
+    private IReadRepository<ExternalCallGuest> Colleagues()
+    {
+        ExternalCallGuest Row(GuestDirection direction, string user, bool? accepted)
+        {
+            var row = new ExternalCallGuest("pair", direction, user, "Name " + user, _clock.Now);
+            if (accepted is { } yes) { if (direction == GuestDirection.Outgoing) row.Answered(yes, _clock.Now); else row.Answer(yes, _clock.Now); }
+            return row;
+        }
+        var repo = Substitute.For<IReadRepository<ExternalCallGuest>>();
+        repo.ListAsync(Arg.Any<ISpecification<ExternalCallGuest>>(), Arg.Any<CancellationToken>()).Returns(new List<ExternalCallGuest>
+        {
+            Row(GuestDirection.Outgoing, "c1", true),    // ours, accepted: rung
+            Row(GuestDirection.Outgoing, "c2", null),    // still waiting: not rung
+            Row(GuestDirection.Outgoing, "c3", false),   // declined: not rung
+            Row(GuestDirection.Incoming, "x1", true),    // theirs: their own side rings them
+        });
+        return repo;
+    }
+
+    [Fact]
+    public async Task StartingTheCallRingsOnlyOurAcceptedColleaguesAndOnlyWhenAsked()
+    {
+        Tenant("acme");
+        var chat = External("globex");
+        _peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>()).Returns(Result<Result>.Success(Result.Success()));
+        var handler = new JoinRoomHandler(_chats, _readCalls, _access, _tenant, new ChatNames(_userNames), new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()),
+            Options.Create(_options), _clock, _policies, _blocks, _peers, Colleagues());
+
+        await handler.Handle(new JoinRoomCommand(chat.Id, "video", false), Ct);
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default!, default!, default, default, default);
+
+        await handler.Handle(new JoinRoomCommand(chat.Id, "video", true), Ct);
+        await _notifier.Received(1).PublishAsync(LiveTopics.User("c1"), ChatLive.GroupCallType, Arg.Is<System.Text.Json.JsonElement>(e => e.GetProperty("pairId").GetString() == "pair" && e.GetProperty("media").GetString() == "video"), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceive().PublishAsync(LiveTopics.User("c2"), Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceive().PublishAsync(LiveTopics.User("c3"), Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceive().PublishAsync(LiveTopics.User("x1"), Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TheRingFromTheOtherOrganisationAlsoReachesOurAcceptedColleagues()
+    {
+        Tenant("globex");
+        External("acme");
+        var handler = new ReceiveExternalGroupRingHandler(_chats, _policies, _blocks, new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()),
+            Options.Create(_options), _tenant, null, Colleagues());
+
+        (await handler.Handle(RingFrom(), Ct)).IsSuccess.ShouldBeTrue();
+
+        await _notifier.Received(1).PublishAsync(LiveTopics.User("a"), ChatLive.GroupCallType, Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+        await _notifier.Received(1).PublishAsync(LiveTopics.User("c1"), ChatLive.GroupCallType, Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+        await _notifier.DidNotReceive().PublishAsync(LiveTopics.User("c2"), Arg.Any<string>(), Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+    }
+}
