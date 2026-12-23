@@ -40,7 +40,7 @@ public sealed record ReportDto(int Id, int ConversationId, long Seq, string Send
 public sealed record ReportMessageCommand(int ConversationId, long Seq, string Reason, string? Note) : ICommand<Result>;
 
 /// <summary>A member reports a message of someone else in a chat they belong to. Once per person and message; the text is copied into the report.</summary>
-public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, IAccessScopes access, TimeProvider clock)
+public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IRepository<MessageReport> reports, IAccessScopes access, TimeProvider clock, IOptions<ChatOptions> options)
     : ICommandHandler<ReportMessageCommand, Result>
 {
     public async ValueTask<Result> Handle(ReportMessageCommand command, CancellationToken ct)
@@ -53,8 +53,28 @@ public sealed class ReportMessageHandler(IReadRepository<Conversation> chats, IR
         if (message is null || message.IsDeleted) return Result.NotFound("Message not found.");
         if (message.SenderId == me) return Result.Invalid(new ValidationError(nameof(command.Seq), "You cannot report your own message."));
         if (await reports.FirstOrDefaultAsync(new ReportOfSpec(me, chat.Id, message.Seq), ct) is not null) return Result.Success(); // already reported: same answer
-        await reports.AddAsync(new MessageReport(chat.Id, message.Seq, message.SenderId, me, command.Reason, command.Note, message.Text, clock.GetUtcNow()), ct);
+        var now = clock.GetUtcNow();
+        // The newest reports are enough to know whether the hour's limit is reached (dates are compared here, so every database provider works).
+        if (options.Value.MaxReportsPerHour > 0 && (await reports.ListAsync(new ReportsOfReporterSpec(me, options.Value.MaxReportsPerHour), ct)).Count(r => r.CreatedAt > now.AddHours(-1)) >= options.Value.MaxReportsPerHour)
+            return Result.Conflict("You have sent many reports in the last hour. Please try again later.");
+        await reports.AddAsync(new MessageReport(chat.Id, message.Seq, message.SenderId, me, command.Reason, command.Note, message.Text, now), ct);
         return Result.Success();
+    }
+}
+
+/// <summary>A person's own report and what became of it (open, dismissed or removed). The reported person is not named.</summary>
+public sealed record MyReportDto(int Id, int ConversationId, long Seq, string Reason, string TextCopy, DateTimeOffset CreatedAt, string Status, DateTimeOffset? ResolvedAt);
+
+public sealed record ListMyReportsQuery(int Take = 50) : IQuery<Result<IReadOnlyList<MyReportDto>>>;
+
+public sealed class ListMyReportsHandler(IReadRepository<MessageReport> reports, IAccessScopes access, IOptions<ChatOptions> options)
+    : IQueryHandler<ListMyReportsQuery, Result<IReadOnlyList<MyReportDto>>>
+{
+    public async ValueTask<Result<IReadOnlyList<MyReportDto>>> Handle(ListMyReportsQuery query, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me) return Result<IReadOnlyList<MyReportDto>>.Unauthorized("Sign in first.");
+        var list = await reports.ListAsync(new ReportsOfReporterSpec(me, Math.Clamp(query.Take, 1, options.Value.MaxPageSize)), ct);
+        return Result<IReadOnlyList<MyReportDto>>.Success([.. list.Select(r => new MyReportDto(r.Id, r.ConversationId, r.Seq, r.Reason, r.TextCopy, r.CreatedAt, r.Status, r.ResolvedAt))]);
     }
 }
 
@@ -110,6 +130,7 @@ public sealed class ResolveReportHandler(IRepository<MessageReport> reports, IRe
         report.Resolve(command.Action == "remove" ? "removed" : "dismissed", me, command.Note, now);
         await reports.UpdateAsync(report, ct);
         await audit.WriteAsync($"report.{command.Action}", $"report:{report.Id} chat:{report.ConversationId} #{report.Seq}", command.Note, ct);
+        await live.ReportResolvedAsync(report.ReporterId, report.Id, report.Status, ct);
         return Result.Success();
     }
 }
@@ -152,6 +173,42 @@ public sealed class ListHoldsHandler(IReadRepository<LegalHold> holds, IReadRepo
             result.Add(new HoldDto(h.Id, h.Scope, h.Target, label, h.Reason, h.CreatedBy, h.CreatedAt, h.IsActive, h.ReleasedAt));
         }
         return Result<IReadOnlyList<HoldDto>>.Success(result);
+    }
+}
+
+public sealed record HeldChatExportDto(int HoldId, int ConversationId, string Kind, string? Title, DateTimeOffset ExportedAt, string ExportedBy, string Reason,
+    IReadOnlyList<ExportHeldMessage> Messages, bool Truncated);
+
+public sealed record ExportHeldMessage(long Seq, string SenderId, string SenderName, string Text, DateTimeOffset CreatedAt, DateTimeOffset? EditedAt, bool Deleted, IReadOnlyList<string> Files);
+
+public sealed record ExportHeldChatCommand(int HoldId, string Reason) : ICommand<Result<HeldChatExportDto>>;
+
+/// <summary>
+/// A moderator exports a whole conversation that is under an active legal hold, for the legal team. It needs a stated reason and
+/// is audited; it works only for a "conversation" hold that is still active (a person's hold covers messages in many chats and is not exportable here).
+/// </summary>
+public sealed class ExportHeldChatHandler(IReadRepository<LegalHold> holds, IReadRepository<Conversation> chats, IReadRepository<Message> messages, ChatNames names,
+    AuditWriter audit, IAccessScopes access, TimeProvider clock) : ICommandHandler<ExportHeldChatCommand, Result<HeldChatExportDto>>
+{
+    public const int MaxMessages = 50_000;
+
+    public async ValueTask<Result<HeldChatExportDto>> Handle(ExportHeldChatCommand command, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me) return Result<HeldChatExportDto>.Unauthorized("Sign in first.");
+        if (string.IsNullOrWhiteSpace(command.Reason)) return Result<HeldChatExportDto>.Invalid(new ValidationError(nameof(command.Reason), "Say why you need to export the conversation."));
+        var hold = await holds.FirstOrDefaultAsync(new HoldByIdSpec(command.HoldId), ct);
+        if (hold is null) return Result<HeldChatExportDto>.NotFound("Hold not found.");
+        if (!hold.IsActive) return Result<HeldChatExportDto>.Conflict("This hold is released.");
+        if (hold.Scope != "conversation" || !int.TryParse(hold.Target, out var chatId)) return Result<HeldChatExportDto>.Invalid(new ValidationError(nameof(command.HoldId), "Only a hold on a conversation can be exported."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(chatId), ct);
+        if (chat is null) return Result<HeldChatExportDto>.NotFound("Conversation not found.");
+
+        var list = await messages.ListAsync(new AllMessagesOfConversationSpec(chatId, MaxMessages + 1), ct);
+        var truncated = list.Count > MaxMessages;
+        var who = await names.ResolveAsync(list.Select(m => m.SenderId).Distinct(), ct);
+        var exported = list.Take(MaxMessages).Select(m => new ExportHeldMessage(m.Seq, m.SenderId, who.GetValueOrDefault(m.SenderId, m.SenderId), m.Text, m.CreatedAt, m.EditedAt, m.IsDeleted, [.. m.Attachments.Select(a => a.Name)])).ToList();
+        await audit.WriteAsync("hold.export", $"conversation:{chatId} hold:{hold.Id}", command.Reason, ct);
+        return new HeldChatExportDto(hold.Id, chatId, chat.Kind.ToString().ToLowerInvariant(), chat.Title, clock.GetUtcNow(), me, command.Reason.Trim(), exported, truncated);
     }
 }
 
