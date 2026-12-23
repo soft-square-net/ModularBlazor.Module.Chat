@@ -30,6 +30,7 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     public DbSet<ExternalPolicy> ExternalPolicies => Set<ExternalPolicy>();
     public DbSet<ExternalInvitation> ExternalInvitations => Set<ExternalInvitation>();
     public DbSet<ExternalBlock> ExternalBlocks => Set<ExternalBlock>();
+    public DbSet<ExternalCallGuest> ExternalCallGuests => Set<ExternalCallGuest>();
 
     protected override void ConfigureModel(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());

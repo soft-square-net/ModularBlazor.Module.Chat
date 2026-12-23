@@ -79,6 +79,12 @@ public sealed class ChatLive(IServiceProvider services)
     public Task InvitationAsync(string userId, CancellationToken ct) =>
         SendAsync([userId], InvitationType, new { }, null, ct);
 
+    public const string CallGuestsType = "chat.call-guests";
+
+    /// <summary>Tells one person that the list of colleagues in the call of an external chat (or the calls they may join) changed.</summary>
+    public Task CallGuestsAsync(string userId, CancellationToken ct) =>
+        SendAsync([userId], CallGuestsType, new { }, null, ct);
+
     public Task ReadAsync(Conversation chat, string userId, long seq, CancellationToken ct) =>
         SendAsync([userId], ReadType, new { conversationId = chat.Id, seq }, null, ct);
 

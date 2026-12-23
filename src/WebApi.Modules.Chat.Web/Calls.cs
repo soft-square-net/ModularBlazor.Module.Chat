@@ -50,6 +50,18 @@ public sealed class JoinRoom : IEndpoint
         (await sender.Send(new JoinRoomCommand(request.ConversationId, request.Media, request.Ring), ct)).ToOkResult();
 }
 
+public sealed record JoinGuestRoomRequest(string PairId, string? Media);
+
+/// <summary>POST /calls/guest-room: a colleague who was added to the call of an external chat (and accepted by the other side) joins its room.</summary>
+public sealed class JoinGuestRoom : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder calls) =>
+        calls.MapPost("/guest-room", HandleAsync).RequirePermission(ChatPermissions.Call).WithName("Chat_JoinGuestRoom");
+
+    private static async Task<Results<Ok<RoomDto>, ProblemHttpResult>> HandleAsync(JoinGuestRoomRequest request, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new JoinCallGuestRoomCommand(request.PairId, request.Media), ct)).ToOkResult();
+}
+
 /// <summary>GET /calls/history/{conversationId}: the latest group calls of a chat.</summary>
 public sealed class ListCalls : IEndpoint
 {

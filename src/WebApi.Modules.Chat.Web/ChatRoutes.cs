@@ -46,6 +46,11 @@ public sealed class ChatRoutes : ICarterModule
         Externals.AcceptInvitation.Map(external);
         Externals.DeclineInvitation.Map(external);
         Externals.BlockInvitation.Map(external);
+        Externals.AddCallGuests.Map(external);
+        Externals.ListCallGuests.Map(external);
+        Externals.AcceptCallGuest.Map(external);
+        Externals.DeclineCallGuest.Map(external);
+        Externals.ListCallInvitations.Map(external);
 
         var activity = app.MapGroup("/activity").WithTags("Activity").AddEndpointFilter<ChatProblemsFilter>();
         Activities.GetBadge.Map(activity);
@@ -73,6 +78,7 @@ public sealed class ChatRoutes : ICarterModule
         Calls.Signal.Map(calls);
         Calls.GetCallConfig.Map(calls);
         Calls.JoinRoom.Map(calls);
+        Calls.JoinGuestRoom.Map(calls);
         Calls.ListCalls.Map(calls);
         Calls.CallWebhook.Map(calls);
 

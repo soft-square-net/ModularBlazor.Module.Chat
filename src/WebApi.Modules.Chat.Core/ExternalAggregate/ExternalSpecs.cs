@@ -35,3 +35,35 @@ public sealed class PolicySpec : SingleResultSpecification<ExternalPolicy>
 {
     public PolicySpec() { }
 }
+
+public sealed class CallGuestsOfPairSpec : Specification<ExternalCallGuest>
+{
+    public CallGuestsOfPairSpec(string pairId) => Query.Where(g => g.PairId == pairId).OrderBy(g => g.Id);
+}
+
+public sealed class CallGuestByIdSpec : SingleResultSpecification<ExternalCallGuest>
+{
+    public CallGuestByIdSpec(int id) => Query.Where(g => g.Id == id);
+}
+
+/// <summary>This colleague of ours was proposed, and the other organisation accepted (the row that lets them join).</summary>
+public sealed class AcceptedOwnGuestSpec : SingleResultSpecification<ExternalCallGuest>
+{
+    public AcceptedOwnGuestSpec(string userId, string pairId) =>
+        Query.Where(g => g.Direction == GuestDirection.Outgoing && g.UserId == userId && g.PairId == pairId && g.Status == GuestStatus.Accepted);
+}
+
+/// <summary>A colleague of the other organisation that our pair member accepted (checked when they ask for a token).</summary>
+public sealed class AcceptedOtherGuestSpec : SingleResultSpecification<ExternalCallGuest>
+{
+    public AcceptedOtherGuestSpec(string pairId, string otherUserId) =>
+        Query.Where(g => g.Direction == GuestDirection.Incoming && g.PairId == pairId && g.UserId == otherUserId && g.Status == GuestStatus.Accepted);
+}
+
+/// <summary>Every call this colleague of ours was added to and may join.</summary>
+public sealed class MyCallInvitationsSpec : Specification<ExternalCallGuest>
+{
+    public MyCallInvitationsSpec(string userId) =>
+        Query.Where(g => g.Direction == GuestDirection.Outgoing && g.UserId == userId && g.Status == GuestStatus.Accepted).OrderByDescending(g => g.Id).Take(50);
+}
+
