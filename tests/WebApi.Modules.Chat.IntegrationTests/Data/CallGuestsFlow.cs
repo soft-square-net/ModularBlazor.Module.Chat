@@ -10,10 +10,13 @@ using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.ModerationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 using soft.square.net.WebApi.Modules.Chat.UseCases;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
 using soft.square.net.WebApi.Modules.Chat.UseCases.External;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Moderation;
 
 namespace soft.square.net.WebApi.Modules.Chat.IntegrationTests.Data;
 
@@ -113,24 +116,32 @@ public sealed class CallGuestsFlow : IDisposable
             Tenant(tenant), Options.Create(_options), _clock, new EfRepository<ExternalCallGuest>(context)).Handle(request, Ct);
     }
 
+    private AuditWriter Audit(ChatDbContext context, string user) => new(new EfRepository<AuditEntry>(context), As(user), _clock);
+
+    private async Task<IReadOnlyList<(string Action, string Actor, string Target)>> AuditOfAsync(string tenant)
+    {
+        await using var context = _database.For(tenant);
+        return [.. (await new EfRepository<AuditEntry>(context).ListAsync(Ct)).OrderBy(a => a.Id).Select(a => (a.Action, a.ActorId, a.Target))];
+    }
+
     private async Task<Result<IReadOnlyList<CallGuestDto>>> AddAsync(string tenant, string user, int chat, params string[] colleagues)
     {
         await using var context = _database.For(tenant);
         return await new AddCallGuestsHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), new EfRepository<ExternalPolicy>(context),
-            new EfRepository<ExternalBlock>(context), Door(), Tenant(tenant), As(user), Names(), _clock).Handle(new AddCallGuestsCommand(chat, colleagues), Ct);
+            new EfRepository<ExternalBlock>(context), Door(), Tenant(tenant), As(user), Names(), _clock, Audit(context, user)).Handle(new AddCallGuestsCommand(chat, colleagues), Ct);
     }
 
     private async Task<Result<CallGuestDto>> AnswerAsync(string tenant, string user, int guestId, bool accept)
     {
         await using var context = _database.For(tenant);
-        return await new AnswerCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), _clock)
+        return await new AnswerCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), _clock, Audit(context, user))
             .Handle(new AnswerCallGuestCommand(guestId, accept), Ct);
     }
 
     private async Task<Result<CallGuestDto>> RemoveAsync(string tenant, string user, int guestId)
     {
         await using var context = _database.For(tenant);
-        return await new RemoveCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), Live, _clock)
+        return await new RemoveCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), Live, _clock, Audit(context, user))
             .Handle(new RemoveCallGuestCommand(guestId), Ct);
     }
 
@@ -183,6 +194,28 @@ public sealed class CallGuestsFlow : IDisposable
         var claims = Claims(room.Value.Token);
         claims.GetProperty("sub").GetString().ShouldBe("globex:g2");
         claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EveryProposalAnswerAndRemovalIsAuditedInTheOrganisationWhereItWasDone()
+    {
+        var (acmeChat, globexChat) = await SeedPairAsync();
+        await AddAsync("globex", "g1", globexChat, "g2", "g3");
+        var incoming = await ListAsync("acme", "a", acmeChat);
+        (await AnswerAsync("acme", "a", incoming.Single(g => g.Name == "Name g2").Id, true)).IsSuccess.ShouldBeTrue();
+        (await AnswerAsync("acme", "a", incoming.Single(g => g.Name == "Name g3").Id, false)).IsSuccess.ShouldBeTrue();
+        (await RemoveAsync("acme", "a", incoming.Single(g => g.Name == "Name g2").Id)).IsSuccess.ShouldBeTrue();
+
+        // a refused answer writes nothing
+        (await AnswerAsync("acme", "someone-else", incoming[0].Id, true)).IsSuccess.ShouldBeFalse();
+
+        var globex = await AuditOfAsync("globex");
+        globex.Select(a => (a.Action, a.Actor)).ShouldBe([("callguest.propose", "g1"), ("callguest.propose", "g1")]);
+        globex.Select(a => a.Target.Split(' ')[^1]).ShouldBe(["colleague:g2", "colleague:g3"]);
+
+        var acme = await AuditOfAsync("acme");
+        acme.Select(a => (a.Action, a.Actor)).ShouldBe([("callguest.accept", "a"), ("callguest.decline", "a"), ("callguest.remove", "a")]);
+        acme.Select(a => a.Target.Split(' ')[^1]).ShouldBe(["colleague:g2", "colleague:g3", "colleague:g2"]);
     }
 
     [Fact]

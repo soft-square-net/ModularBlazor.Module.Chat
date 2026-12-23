@@ -6,6 +6,7 @@ using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
 using soft.square.net.WebApi.Modules.Chat.UseCases.External;
+using soft.square.net.WebApi.Modules.Chat.UseCases.Moderation;
 
 namespace soft.square.net.WebApi.Modules.Chat.UseCases.Calls;
 
@@ -53,7 +54,7 @@ internal static class ExternalCallGuests
 public sealed record AddCallGuestsCommand(int ConversationId, IReadOnlyList<string> UserIds) : ICommand<Result<IReadOnlyList<CallGuestDto>>>;
 
 public sealed class AddCallGuestsHandler(IReadRepository<Conversation> chats, IRepository<ExternalCallGuest> guests, IReadRepository<ExternalPolicy> policies,
-    IReadRepository<ExternalBlock> blocks, IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, TimeProvider clock)
+    IReadRepository<ExternalBlock> blocks, IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, TimeProvider clock, AuditWriter? audit = null)
     : ICommandHandler<AddCallGuestsCommand, Result<IReadOnlyList<CallGuestDto>>>
 {
     public async ValueTask<Result<IReadOnlyList<CallGuestDto>>> Handle(AddCallGuestsCommand command, CancellationToken ct)
@@ -84,7 +85,11 @@ public sealed class AddCallGuestsHandler(IReadRepository<Conversation> chats, IR
         if (!asked.IsSuccess) return Result<IReadOnlyList<CallGuestDto>>.Forbidden("The other organisation could not take the request.");
 
         var now = clock.GetUtcNow();
-        foreach (var r in refs) await guests.AddAsync(new ExternalCallGuest(pairId, GuestDirection.Outgoing, r.UserId, r.Name, now), ct);
+        foreach (var r in refs)
+        {
+            await guests.AddAsync(new ExternalCallGuest(pairId, GuestDirection.Outgoing, r.UserId, r.Name, now), ct);
+            if (audit is not null) await audit.WriteAsync("callguest.propose", $"chat:{chat.Id} pair:{pairId} colleague:{r.UserId}", null, ct);
+        }
         return Result<IReadOnlyList<CallGuestDto>>.Success([.. (await guests.ListAsync(new CallGuestsOfPairSpec(pairId), ct)).Select(CallGuestDto.Of)]);
     }
 }
@@ -136,7 +141,7 @@ public sealed class ListCallGuestsHandler(IReadRepository<Conversation> chats, I
 public sealed record AnswerCallGuestCommand(int GuestId, bool Accept) : ICommand<Result<CallGuestDto>>;
 
 public sealed class AnswerCallGuestHandler(IReadRepository<Conversation> chats, IRepository<ExternalCallGuest> guests, IExternalPeers peers, ITenantContext tenant,
-    IAccessScopes access, TimeProvider clock) : ICommandHandler<AnswerCallGuestCommand, Result<CallGuestDto>>
+    IAccessScopes access, TimeProvider clock, AuditWriter? audit = null) : ICommandHandler<AnswerCallGuestCommand, Result<CallGuestDto>>
 {
     public async ValueTask<Result<CallGuestDto>> Handle(AnswerCallGuestCommand command, CancellationToken ct)
     {
@@ -151,6 +156,7 @@ public sealed class AnswerCallGuestHandler(IReadRepository<Conversation> chats, 
         if (!told.IsSuccess) return Result<CallGuestDto>.Forbidden("The other organisation could not be reached. Try again later.");
         row.Answer(command.Accept, clock.GetUtcNow());
         await guests.UpdateAsync(row, ct);
+        if (audit is not null) await audit.WriteAsync(command.Accept ? "callguest.accept" : "callguest.decline", $"chat:{chat.Id} pair:{row.PairId} colleague:{row.UserId}", null, ct);
         return CallGuestDto.Of(row);
     }
 }
@@ -184,7 +190,7 @@ public sealed class ReceiveCallGuestAnswerHandler(IReadRepository<Conversation> 
 public sealed record RemoveCallGuestCommand(int GuestId) : ICommand<Result<CallGuestDto>>;
 
 public sealed class RemoveCallGuestHandler(IReadRepository<Conversation> chats, IRepository<ExternalCallGuest> guests, IExternalPeers peers, ITenantContext tenant,
-    IAccessScopes access, ChatLive live, TimeProvider clock) : ICommandHandler<RemoveCallGuestCommand, Result<CallGuestDto>>
+    IAccessScopes access, ChatLive live, TimeProvider clock, AuditWriter? audit = null) : ICommandHandler<RemoveCallGuestCommand, Result<CallGuestDto>>
 {
     public async ValueTask<Result<CallGuestDto>> Handle(RemoveCallGuestCommand command, CancellationToken ct)
     {
@@ -199,6 +205,7 @@ public sealed class RemoveCallGuestHandler(IReadRepository<Conversation> chats, 
         if (!told.IsSuccess) return Result<CallGuestDto>.Forbidden("The other organisation could not be reached. Try again later.");
         row.Remove(clock.GetUtcNow());
         await guests.UpdateAsync(row, ct);
+        if (audit is not null) await audit.WriteAsync("callguest.remove", $"chat:{chat.Id} pair:{row.PairId} colleague:{row.UserId}", null, ct);
         if (row.Direction == GuestDirection.Outgoing) await live.CallGuestsAsync(row.UserId, ct);
         return CallGuestDto.Of(row);
     }
