@@ -221,7 +221,7 @@ public sealed class JoinCallGuestRoomHandler(IReadRepository<ExternalCallGuest> 
         var who = (await names.ResolveAsync([me], ct)).GetValueOrDefault(me, me);
         if (LiveKit.HostTenant(mine, other) == mine)
         {
-            var room = LiveKit.PairRoomName(command.PairId);
+            var room = LiveKit.PairRoomName(mine, command.PairId);
             var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: false, clock.GetUtcNow());
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }

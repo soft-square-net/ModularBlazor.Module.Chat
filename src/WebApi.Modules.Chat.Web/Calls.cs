@@ -96,11 +96,21 @@ public sealed class CallWebhook : IEndpoint
         catch (System.Text.Json.JsonException) { return Results.BadRequest(); }
         var name = root.TryGetProperty("event", out var e) ? e.GetString() : null;
         if (name is not ("room_started" or "participant_joined" or "participant_left" or "room_finished")) return Results.Ok();
-        if (!root.TryGetProperty("room", out var room) || LiveKit.ParseRoom(room.TryGetProperty("name", out var n) ? n.GetString() : null) is not { } parsed) return Results.Ok();
-        if (tenants.Find(parsed.Tenant) is not { IsActive: true } tenant) return Results.Ok();
-
+        if (!root.TryGetProperty("room", out var room)) return Results.Ok();
+        var roomName = room.TryGetProperty("name", out var n) ? n.GetString() : null;
         var user = root.TryGetProperty("participant", out var p) && p.TryGetProperty("identity", out var id) ? id.GetString() : null;
         var inRoom = room.TryGetProperty("numParticipants", out var count) && count.TryGetInt32(out var c) ? c : (room.TryGetProperty("num_participants", out var c2) && c2.TryGetInt32(out var c3) ? c3 : 0);
+        if (LiveKit.ParsePairRoom(roomName) is { } pairRoom)
+        {
+            // The room of an external chat: the host organisation, read from the room name, keeps the record and hands it to the other side.
+            if (tenants.Find(pairRoom.Host) is not { IsActive: true } host) return Results.Ok();
+            var who = p.ValueKind == System.Text.Json.JsonValueKind.Object && p.TryGetProperty("name", out var nm) ? nm.GetString() : null;
+            await using var hostScope = services.CreateTenantScope(host);
+            await hostScope.ServiceProvider.GetRequiredService<ISender>().Send(new RecordPairCallEventCommand(name, pairRoom.Pair, user, who, inRoom, clock.GetUtcNow()), ct);
+            return Results.Ok();
+        }
+        if (LiveKit.ParseRoom(roomName) is not { } parsed) return Results.Ok();
+        if (tenants.Find(parsed.Tenant) is not { IsActive: true } tenant) return Results.Ok();
         await using var scope = services.CreateTenantScope(tenant);
         await scope.ServiceProvider.GetRequiredService<ISender>().Send(new RecordCallEventCommand(name, parsed.Conversation, user, inRoom, clock.GetUtcNow()), ct);
         return Results.Ok();

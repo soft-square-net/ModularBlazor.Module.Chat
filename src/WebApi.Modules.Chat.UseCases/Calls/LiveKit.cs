@@ -15,10 +15,21 @@ public static class LiveKit
     public static string RoomName(string tenantId, int conversationId) => $"chat-{tenantId}-{conversationId}";
 
     /// <summary>
-    /// The room of an external chat, shared by the two organisations: <c>chatx-{pair}</c>. The prefix differs from <c>chat-</c> on
-    /// purpose, so a pair id can never read as a tenant and a conversation (<see cref="ParseRoom"/> answers null for it).
+    /// The room of an external chat, shared by the two organisations: <c>chatx-{host}-{pair}</c>, where the host is the organisation that
+    /// keeps the history (see <see cref="HostTenant"/>). The prefix differs from <c>chat-</c> on purpose, so it never reads as a
+    /// tenant and a conversation (<see cref="ParseRoom"/> answers null for it). The host is in the name because the media server's
+    /// webhook carries no tenant. A pair id is 32 hex digits, so the last dash always splits the two.
     /// </summary>
-    public static string PairRoomName(string pairId) => $"chatx-{pairId}";
+    public static string PairRoomName(string hostTenant, string pairId) => $"chatx-{hostTenant}-{pairId}";
+
+    /// <summary>The host tenant and pair id of a room made by <see cref="PairRoomName"/>, or null.</summary>
+    public static (string Host, string Pair)? ParsePairRoom(string? room)
+    {
+        if (room is not { Length: > 9 } || !room.StartsWith("chatx-", StringComparison.Ordinal)) return null;
+        var last = room.LastIndexOf('-');
+        if (last <= 6 || last == room.Length - 1) return null;
+        return (room[6..last], room[(last + 1)..]);
+    }
 
     /// <summary>The tenant that mints the tokens and keeps the history of a pair room: the smaller tenant id, so both sides agree without asking and a call started from both sides is one room.</summary>
     public static string HostTenant(string a, string b) => string.CompareOrdinal(a, b) <= 0 ? a : b;
