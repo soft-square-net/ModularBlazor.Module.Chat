@@ -204,14 +204,15 @@ Audio and video calls between **two members of one tenant**, started from a dire
 
 **Installed modules keep their stored settings.** The client-modules catalog stores a module's settings (styles, scripts, routes) when it is first installed; a later attribute change (for example a new `Scripts` entry) does not reach an existing install until the module is uploaded again or the entry is cleared (in the playground: delete `playground/.data/client-modules`). Calls and the data download need `call.js`.
 
-## Group calls across organisations (T8, first slice)
+## Group calls across organisations (T8)
 
-Design: `docs/cross-tenant-group-calls-design.md` (on its own PR until merged). What is built so far is the back end of the **pair room**; there is no button in the page yet.
+Design: `docs/cross-tenant-group-calls-design.md`. What is built so far is the back end of the **pair room** and the **ring**; there is no button in the page yet.
 
 - **Policy flag `AllowGroupCalls`** (administrators, `PUT /external/policy`, default **off**), needed on both sides next to "allow chats". The policy page has the checkbox.
 - **Room.** `POST /calls/room` on an external chat answers with a join token for `chatx-{pair}` (the prefix differs from `chat-` so a pair can never read as a tenant room). The token identity is `{tenant}:{user}`.
 - **Host.** The tenant with the smaller id hosts: it signs tokens for both sides, so a call started from both sides is one room. The host's person gets the right to mute and remove; the guest side asks the host through `IExternalPeers` (`RequestExternalRoomTokenCommand`, never an endpoint) and never gets admin rights. Each side checks its own policy and block list; the host checks the chat's recorded peer again.
-- **Not yet:** adding colleagues (with the other side's consent), the ring across organisations, history in both tenants, the buttons and tiles in the page. Without a media server (`Chat:Sfu*`) nothing is handed out.
+- **Ring.** `POST /calls/room` with `ring: true` on an external chat also rings the other organisation's person (`ReceiveExternalGroupRingCommand` through the same door, never an endpoint). It is checked like an incoming message (recorded peer, policy, block list), sent over the live hub as the usual `chat.group-call` notice, never stored, best effort (a failed ring never stops the call), and the same pair can ring again only after 30 seconds.
+- **Not yet:** adding colleagues (with the other side's consent), history in both tenants, the buttons and tiles in the page. Without a media server (`Chat:Sfu*`) nothing is handed out.
 
 ## Group calls (T7)
 

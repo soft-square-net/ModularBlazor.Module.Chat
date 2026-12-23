@@ -206,4 +206,83 @@ public class ExternalGroupCallHandlers
         ExternalPolicy.AllowsGroupCalls(policy, "globex").ShouldBeFalse();
         ExternalPolicy.AllowsGroupCalls(null, "globex").ShouldBeFalse();
     }
+
+    // ---- the ring across the door ----
+
+    [Fact]
+    public async Task StartingTheCallRingsTheOtherOrganisationsPersonOnlyWhenAsked()
+    {
+        Tenant("acme");
+        var chat = External("globex");
+        var sent = new List<object>();
+        _peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => { sent.Add(call.ArgAt<object>(1)); return Result<Result>.Success(Result.Success()); });
+
+        await Join().Handle(new JoinRoomCommand(chat.Id, "video", false), Ct);
+        sent.ShouldBeEmpty();
+
+        await Join().Handle(new JoinRoomCommand(chat.Id, "video", true), Ct);
+        var ring = sent.ShouldHaveSingleItem().ShouldBeOfType<ReceiveExternalGroupRingCommand>();
+        (ring.PairId, ring.FromTenant, ring.FromUser, ring.DisplayName, ring.Media).ShouldBe(("pair", "acme", "a", "Name a", "video"));
+    }
+
+    [Fact]
+    public async Task ARingThatCannotBeDeliveredDoesNotStopTheCall()
+    {
+        Tenant("acme");
+        var chat = External("globex");
+        _peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>()).Returns<Result<Result>>(_ => throw new InvalidOperationException("gone"));
+
+        var room = await Join().Handle(new JoinRoomCommand(chat.Id, "audio", true), Ct);
+
+        room.IsSuccess.ShouldBeTrue();
+    }
+
+    private ReceiveExternalGroupRingHandler Ring(ExternalRingThrottle? throttle = null) =>
+        new(_chats, _policies, _blocks, new ChatLive(new ServiceCollection().AddSingleton(_notifier).BuildServiceProvider()), Options.Create(_options), _tenant, throttle);
+
+    private static ReceiveExternalGroupRingCommand RingFrom(string tenant = "acme", string user = "z", string media = "video") => new("pair", tenant, user, "Zed Z", media);
+
+    [Fact]
+    public async Task TheRingReachesTheLocalPersonWithTheUsualGroupCallNotice()
+    {
+        Tenant("globex");
+        var chat = External("acme");
+
+        (await Ring().Handle(RingFrom(), Ct)).IsSuccess.ShouldBeTrue();
+
+        await _notifier.Received(1).PublishAsync(LiveTopics.User("a"), ChatLive.GroupCallType, Arg.Any<System.Text.Json.JsonElement>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task TheRingIsRefusedForAWrongPeerPolicyBlockOrMedia()
+    {
+        Tenant("globex");
+        External("acme");
+
+        (await Ring().Handle(RingFrom(tenant: "other"), Ct)).Status.ShouldBe(ResultStatus.NotFound);
+        (await Ring().Handle(RingFrom(user: "someone"), Ct)).Status.ShouldBe(ResultStatus.NotFound);
+        (await Ring().Handle(RingFrom(media: "screen"), Ct)).Status.ShouldBe(ResultStatus.Invalid);
+        Policy(groupCalls: false, enabled: true);
+        (await Ring().Handle(RingFrom(), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+        Policy(groupCalls: true, enabled: true);
+        _blocks.FirstOrDefaultAsync(Arg.Any<ISpecification<ExternalBlock>>(), Arg.Any<CancellationToken>()).Returns(new ExternalBlock("a", "acme", "z", _clock.Now));
+        (await Ring().Handle(RingFrom(), Ct)).Status.ShouldBe(ResultStatus.Forbidden);
+        await _notifier.DidNotReceiveWithAnyArgs().PublishAsync(default!, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task TheSamePairCannotRingAgainWithinTheGap()
+    {
+        Tenant("globex");
+        External("acme");
+        var throttle = new ExternalRingThrottle(_clock);
+        var handler = Ring(throttle);
+
+        (await handler.Handle(RingFrom(), Ct)).IsSuccess.ShouldBeTrue();
+        (await handler.Handle(RingFrom(), Ct)).Status.ShouldBe(ResultStatus.Conflict);
+        _clock.Advance(ExternalRingThrottle.Gap + TimeSpan.FromSeconds(1));
+        (await handler.Handle(RingFrom(), Ct)).IsSuccess.ShouldBeTrue();
+    }
 }
+
