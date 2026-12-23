@@ -36,7 +36,7 @@ public sealed record JoinRoomCommand(int ConversationId, string? Media, bool Rin
 
 public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ITenantContext tenant,
     ChatNames names, ChatLive live, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalPolicy>? policies = null,
-    IReadRepository<ExternalBlock>? blocks = null, IExternalPeers? peers = null, IReadRepository<ExternalCallGuest>? guests = null) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
+    IReadRepository<ExternalBlock>? blocks = null, IExternalPeers? peers = null, IReadRepository<ExternalCallGuest>? guests = null, ITenantDirectory? directory = null) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(JoinRoomCommand command, CancellationToken ct)
     {
@@ -80,7 +80,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         if (LiveKit.HostTenant(mine, other) == mine)
         {
             var room = LiveKit.PairRoomName(mine, pairId);
-            var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow());
+            var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow(), LiveKit.OrganisationOf(directory, mine));
             if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, live, chat, pairId, who, media, ct); }
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }
@@ -122,7 +122,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
 public sealed record RequestExternalRoomTokenCommand(string PairId, string FromTenant, string FromUser, string DisplayName, string Media) : ICommand<Result<RoomDto>>;
 
 public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies, IReadRepository<ExternalBlock> blocks,
-    ITenantContext tenant, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalCallGuest>? guests = null)
+    ITenantContext tenant, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalCallGuest>? guests = null, ITenantDirectory? directory = null)
     : ICommandHandler<RequestExternalRoomTokenCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(RequestExternalRoomTokenCommand command, CancellationToken ct)
@@ -145,7 +145,7 @@ public sealed class RequestExternalRoomTokenHandler(IReadRepository<Conversation
         if (name.Length == 0) name = command.FromUser;
         if (name.Length > 100) name = name[..100];
         var room = LiveKit.PairRoomName(mine, command.PairId);
-        var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(command.FromTenant, command.FromUser), name, admin: false, clock.GetUtcNow());
+        var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(command.FromTenant, command.FromUser), name, admin: false, clock.GetUtcNow(), LiveKit.OrganisationOf(directory, command.FromTenant));
         return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
     }
 }
