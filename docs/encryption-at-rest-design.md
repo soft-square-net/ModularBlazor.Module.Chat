@@ -1,6 +1,16 @@
 # Encryption at rest per tenant: design note
 
-Status: **proposal, nothing built.** It needs decisions from the owner before any code (see "Decisions needed").
+Status: **built (T9).** The owner's decisions: encryption at rest now, search over a recent window in memory, `ITenantDataKeys` in the platform contracts, opt-in per tenant.
+
+What differs from the proposal below:
+
+- No per-property EF value converter: a converter cannot know the tenant's key or reach the tenant context. A `ChatDataInterceptor` seals in `SavingChanges` and opens in `InitializedInstance` (materialization), and puts the clear text back after the save, so objects in memory stay readable and the change tracker sees no change.
+- The associated data is `"{tenantId}|{field}"` (the tenant and the field name), not the conversation: a sealed value copied to another tenant or another field does not open.
+- The platform keeps no key table. The module keeps each tenant's data key, wrapped by the host's key ring (`ITenantDataKeys.CreateWrapped`), in its own tenant database (`chat.data_keys`).
+- Sealed: message text and attachment list, conversation last-message preview, report text copy and note. A new column `Message.KeyVersion` records the key (0: clear). Search text is not stored for sealed messages.
+- Only switching on is offered (`POST /encryption/enable`, `chat.manage`, audited as `encryption.enable`). A background job (`ChatEncryptionBackfill`) seals older rows. Key rotation is not built.
+- Search of an encrypting tenant looks through the newest `Chat:EncryptedSearchWindow` messages (default 1000) of the caller's conversations, in memory, plus rows not sealed yet.
+
 
 ## What this is for
 

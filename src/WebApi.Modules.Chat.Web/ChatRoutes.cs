@@ -4,6 +4,7 @@ using Moderations = soft.square.net.WebApi.Modules.Chat.Web.Moderation;
 using Calls = soft.square.net.WebApi.Modules.Chat.Web.Calls;
 using Activities = soft.square.net.WebApi.Modules.Chat.Web.Activity;
 using Externals = soft.square.net.WebApi.Modules.Chat.Web.External;
+using Encrypt = soft.square.net.WebApi.Modules.Chat.Web.Encryption;
 
 namespace soft.square.net.WebApi.Modules.Chat.Web;
 
@@ -52,6 +53,10 @@ public sealed class ChatRoutes : ICarterModule
         Externals.DeclineCallGuest.Map(external);
         Externals.RemoveCallGuest.Map(external);
         Externals.ListCallInvitations.Map(external);
+
+        var encryption = app.MapGroup("/encryption").WithTags("Encryption").AddEndpointFilter<ChatProblemsFilter>();
+        Encrypt.GetEncryption.Map(encryption);
+        Encrypt.EnableEncryption.Map(encryption);
 
         var activity = app.MapGroup("/activity").WithTags("Activity").AddEndpointFilter<ChatProblemsFilter>();
         Activities.GetBadge.Map(activity);

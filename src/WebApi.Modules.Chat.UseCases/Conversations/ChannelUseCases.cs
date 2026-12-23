@@ -151,7 +151,8 @@ public sealed class DeleteMessageHandler(IRepository<Conversation> chats, IRepos
 /// <summary>Search the text of the caller's own conversations (never others), newest first. Folded for Arabic (see ArabicText).</summary>
 public sealed record SearchMessagesQuery(string? Q, int Take = 30) : IQuery<Result<IReadOnlyList<MessageHit>>>;
 
-public sealed class SearchMessagesHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IAccessScopes access, IOptions<ChatOptions> options)
+public sealed class SearchMessagesHandler(IReadRepository<Conversation> chats, IReadRepository<Message> messages, IAccessScopes access, IOptions<ChatOptions> options,
+    Core.EncryptionAggregate.IChatCipher? cipher = null)
     : IQueryHandler<SearchMessagesQuery, Result<IReadOnlyList<MessageHit>>>
 {
     public async ValueTask<Result<IReadOnlyList<MessageHit>>> Handle(SearchMessagesQuery query, CancellationToken ct)
@@ -164,6 +165,12 @@ public sealed class SearchMessagesHandler(IReadRepository<Conversation> chats, I
         var mine = (await chats.ListAsync(new ConversationsOfSpec(me), ct)).Select(c => c.Id).ToList();
         if (mine.Count == 0) return Result<IReadOnlyList<MessageHit>>.Success([]);
         var found = await messages.ListAsync(new SearchMessagesSpec(mine, term, query.Take), ct);
+        if (cipher is { IsEnabled: true })
+        {
+            // Sealed text cannot be searched in the database: look through the newest messages in memory (rows not sealed yet are found by the query above).
+            var recent = await messages.ListAsync(new Core.EncryptionAggregate.RecentMessagesSpec(mine, Math.Max(options.Value.EncryptedSearchWindow, 1)), ct);
+            found = [.. found.Concat(recent.Where(m => ArabicText.Normalize(m.Text).Contains(term))).DistinctBy(m => m.Id).OrderByDescending(m => m.Id).Take(query.Take)];
+        }
         return Result<IReadOnlyList<MessageHit>>.Success([.. found.Select(m => new MessageHit(m.ConversationId, m.Seq, m.SenderId, m.Text, m.CreatedAt))]);
     }
 }

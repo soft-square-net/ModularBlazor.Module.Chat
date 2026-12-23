@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
+using soft.square.net.WebApi.Modules.Chat.Core.EncryptionAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate;
 
 namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
@@ -13,9 +14,21 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 /// tenant on save and dispatches domain events. The entity mappings are the <c>IEntityTypeConfiguration</c> classes in
 /// <c>Data/Config</c>; the migrations, one set per engine, are in <c>Data/Migrations/&lt;Provider&gt;</c>.
 /// </summary>
-public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITenantContext tenant) : TenantDbContext(options, tenant)
+public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITenantContext tenant, IChatCipher? cipher = null) : TenantDbContext(options, tenant)
 {
     protected override string Schema => "chat";
+
+    /// <summary>Seals what is saved and opens what is read while the tenant's encryption switch is on (see <see cref="ChatDataInterceptor"/>); null: no encryption (design time, tests).</summary>
+    public IChatCipher? Cipher => cipher;
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(ChatDataInterceptor.Instance);
+    }
+
+    public DbSet<Core.EncryptionAggregate.ChatEncryptionSettings> EncryptionSettings => Set<Core.EncryptionAggregate.ChatEncryptionSettings>();
+    public DbSet<Core.EncryptionAggregate.ChatDataKey> DataKeys => Set<Core.EncryptionAggregate.ChatDataKey>();
 
     public DbSet<Conversation> Conversations => Set<Conversation>();
     public DbSet<ConversationMember> Members => Set<ConversationMember>();

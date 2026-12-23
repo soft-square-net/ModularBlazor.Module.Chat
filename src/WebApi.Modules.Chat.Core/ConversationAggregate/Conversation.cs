@@ -41,6 +41,9 @@ public sealed class Conversation : AggregateRoot<int>, ITenantOwned
     public DateTimeOffset? LastMessageAt { get; private set; }
     public string LastMessagePreview { get; private set; } = "";
 
+    /// <summary>Data layer only: puts back the clear preview after reading a sealed row.</summary>
+    public void UseClearPreview(string preview) => LastMessagePreview = preview;
+
     /// <summary>External chats only: the other person's tenant, id and display name (a snapshot, as they gave it at invitation).</summary>
     public string? PeerTenantId { get; private set; }
     public string? PeerUserId { get; private set; }

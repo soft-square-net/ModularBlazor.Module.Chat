@@ -36,6 +36,22 @@ public sealed class Message : AggregateRoot<long>, ITenantOwned
     /// <summary>The text folded for search (<see cref="ArabicText.Normalize"/>); empty once deleted.</summary>
     public string SearchText { get; private set; } = "";
 
+    /// <summary>
+    /// The key version <see cref="Text"/> and <see cref="AttachmentsJson"/> are stored sealed with; 0: stored in clear text
+    /// (encryption was off when it was written). Set by the data layer when it seals; the properties always hold clear text in memory.
+    /// </summary>
+    public int KeyVersion { get; private set; }
+
+    /// <summary>Data layer only: records the key version the stored text is sealed with.</summary>
+    public void MarkSealed(int keyVersion) => KeyVersion = keyVersion;
+
+    /// <summary>Data layer only: puts back the clear text after reading a sealed row (nothing is validated or marked as changed).</summary>
+    public void UseClearText(string text, string attachmentsJson)
+    {
+        Text = text;
+        AttachmentsJson = attachmentsJson;
+    }
+
     /// <summary>The attached files as JSON (empty: none); at most <see cref="Conversation.MaxAttachments"/>.</summary>
     public string AttachmentsJson { get; private set; } = "";
 

@@ -3,6 +3,12 @@ namespace soft.square.net.WebApi.Modules.Chat.UseCases;
 /// <summary>Module settings (section <c>Chat</c>; defaults in the manifest, changed on the Host Modules page).</summary>
 public sealed class ChatOptions
 {
+    /// <summary>
+    /// Encrypting tenants: how many of the newest messages (in the caller's conversations) the search looks through, in memory.
+    /// Search of an encrypted tenant covers recent messages only, because sealed text cannot be searched in the database.
+    /// </summary>
+    public int EncryptedSearchWindow { get; set; } = 1000;
+
     /// <summary>The largest page a list or search returns.</summary>
     public int MaxPageSize { get; set; } = 100;
 

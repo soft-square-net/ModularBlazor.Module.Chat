@@ -13,6 +13,7 @@ public static class InfrastructureServiceExtensions
     /// </summary>
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
     {
+        services.AddScoped<Core.EncryptionAggregate.IChatCipher, ChatCipher>();
         services.AddTenantDbContext<ChatDbContext>();
         return services;
     }
