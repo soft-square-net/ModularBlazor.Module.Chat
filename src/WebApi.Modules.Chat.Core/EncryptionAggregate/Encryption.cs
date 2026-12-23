@@ -28,6 +28,15 @@ public sealed class ChatEncryptionSettings : AggregateRoot<int>, ITenantOwned
         EnabledBy = by;
     }
 
+    /// <summary>A new key becomes the one new values are sealed with; the job seals everything again with it.</summary>
+    public void Rotate(int keyVersion)
+    {
+        if (!Enabled) throw new DomainException("Encryption is not on.");
+        if (keyVersion <= ActiveKeyVersion) throw new DomainException("The new key must be newer than the active one.");
+        ActiveKeyVersion = keyVersion;
+        BackfillDone = false;
+    }
+
     public void MarkBackfillDone() => BackfillDone = true;
 }
 
@@ -96,11 +105,11 @@ public sealed class DataKeysSpec : Specification<ChatDataKey>
     public DataKeysSpec() => Query.OrderBy(k => k.Version);
 }
 
-/// <summary>Messages still stored in clear text (key version 0) that have text or files to seal, oldest first.</summary>
+/// <summary>Messages not sealed with the active key (clear text, or an older key) that have text or files, oldest first.</summary>
 public sealed class MessagesToSealSpec : Specification<ConversationAggregate.Message>
 {
-    public MessagesToSealSpec(int take) =>
-        Query.Where(m => m.KeyVersion == 0 && (m.Text != "" || m.AttachmentsJson != "")).OrderBy(m => m.Id).Take(take);
+    public MessagesToSealSpec(int take, int activeVersion) =>
+        Query.Where(m => m.KeyVersion != activeVersion && (m.Text != "" || m.AttachmentsJson != "")).OrderBy(m => m.Id).Take(take);
 }
 
 /// <summary>The newest messages that still have text, in the given conversations, for the search of a tenant that encrypts.</summary>
@@ -114,13 +123,19 @@ public sealed class RecentMessagesSpec : Specification<ConversationAggregate.Mes
 /// <summary>Conversations with a preview, after the given id (for the one pass that seals older previews).</summary>
 public sealed class PreviewsToSealSpec : Specification<ConversationAggregate.Conversation>
 {
-    public PreviewsToSealSpec(int afterId, int take) =>
-        Query.Where(c => c.Id > afterId && c.LastMessagePreview != "").OrderBy(c => c.Id).Take(take);
+    public PreviewsToSealSpec(int afterId, int take, int activeVersion)
+    {
+        var prefix = $"v{activeVersion}.";
+        Query.Where(c => c.Id > afterId && c.LastMessagePreview != "" && !c.LastMessagePreview.StartsWith(prefix)).OrderBy(c => c.Id).Take(take);
+    }
 }
 
 /// <summary>Reports with a text copy or a note, after the given id (for the one pass that seals older reports).</summary>
 public sealed class ReportsToSealSpec : Specification<ModerationAggregate.MessageReport>
 {
-    public ReportsToSealSpec(int afterId, int take) =>
-        Query.Where(r => r.Id > afterId && (r.TextCopy != "" || r.Note != "")).OrderBy(r => r.Id).Take(take);
+    public ReportsToSealSpec(int afterId, int take, int activeVersion)
+    {
+        var prefix = $"v{activeVersion}.";
+        Query.Where(r => r.Id > afterId && ((r.TextCopy != "" && !r.TextCopy.StartsWith(prefix)) || (r.Note != "" && !r.Note.StartsWith(prefix)))).OrderBy(r => r.Id).Take(take);
+    }
 }

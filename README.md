@@ -244,5 +244,6 @@ Off by default, per tenant. An administrator (`chat.manage`) switches it on with
 - The data key is made by the host (`ITenantDataKeys`, platform 1.0.0-preview.45 or later) and stored wrapped in `chat.data_keys`. **If the host's key ring is lost, sealed data cannot be read:** back the key ring up with the database.
 - Sealed text cannot be searched in the database, so search covers the newest `Chat:EncryptedSearchWindow` messages (default 1000) of your conversations.
 - Each organisation encrypts its own copy of a chat with another organisation.
-- Not built: key rotation, switching off.
+- **Key rotation:** `POST /encryption/rotate` makes a new data key; new values use it at once and the background job seals everything older again with it (messages, previews, reports). Allowed only when the previous sealing is done. Old keys are kept, because a value stays readable only with the key it was sealed with until the job reaches it; they are not retired afterwards. Other replicas switch to the new key within a minute, so a value written there meanwhile keeps the old key until the next rotation.
+- Not built: switching off, retiring old keys.
 

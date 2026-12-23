@@ -1050,6 +1050,26 @@
         }
       }
     },
+    "/api/chat/encryption/rotate": {
+      "post": {
+        "tags": [
+          "Encryption"
+        ],
+        "operationId": "Chat_RotateEncryption",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/activity/badge": {
       "get": {
         "tags": [

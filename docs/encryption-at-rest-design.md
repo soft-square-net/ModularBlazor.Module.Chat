@@ -8,7 +8,7 @@ What differs from the proposal below:
 - The associated data is `"{tenantId}|{field}"` (the tenant and the field name), not the conversation: a sealed value copied to another tenant or another field does not open.
 - The platform keeps no key table. The module keeps each tenant's data key, wrapped by the host's key ring (`ITenantDataKeys.CreateWrapped`), in its own tenant database (`chat.data_keys`).
 - Sealed: message text and attachment list, conversation last-message preview, report text copy and note. A new column `Message.KeyVersion` records the key (0: clear). Search text is not stored for sealed messages.
-- Only switching on is offered (`POST /encryption/enable`, `chat.manage`, audited as `encryption.enable`). A background job (`ChatEncryptionBackfill`) seals older rows. Key rotation is not built.
+- Only switching on is offered (`POST /encryption/enable`, `chat.manage`, audited as `encryption.enable`). A background job (`ChatEncryptionBackfill`) seals older rows. Key rotation (`POST /encryption/rotate`): a new key, the job re-seals older values; old keys are kept.
 - Search of an encrypting tenant looks through the newest `Chat:EncryptedSearchWindow` messages (default 1000) of the caller's conversations, in memory, plus rows not sealed yet.
 
 

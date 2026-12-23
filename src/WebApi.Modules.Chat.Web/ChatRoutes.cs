@@ -57,6 +57,7 @@ public sealed class ChatRoutes : ICarterModule
         var encryption = app.MapGroup("/encryption").WithTags("Encryption").AddEndpointFilter<ChatProblemsFilter>();
         Encrypt.GetEncryption.Map(encryption);
         Encrypt.EnableEncryption.Map(encryption);
+        Encrypt.RotateEncryption.Map(encryption);
 
         var activity = app.MapGroup("/activity").WithTags("Activity").AddEndpointFilter<ChatProblemsFilter>();
         Activities.GetBadge.Map(activity);
