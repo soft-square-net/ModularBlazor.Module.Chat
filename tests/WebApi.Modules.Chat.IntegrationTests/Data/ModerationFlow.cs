@@ -1,14 +1,17 @@
+using Mediator;
 using Ardalis.Result;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using soft.square.net.WebApi.Contracts.Security;
+using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate.Specifications;
 using soft.square.net.WebApi.Modules.Chat.Core.ModerationAggregate;
 using soft.square.net.WebApi.Modules.Chat.UseCases;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Conversations;
+using soft.square.net.WebApi.Modules.Chat.UseCases.External;
 using soft.square.net.WebApi.Modules.Chat.UseCases.Moderation;
 
 namespace soft.square.net.WebApi.Modules.Chat.IntegrationTests.Data;
@@ -196,5 +199,73 @@ public sealed class ModerationFlow : IDisposable
 
         await new ReleaseHoldHandler(holds, audit, As("mod"), _clock).Handle(new ReleaseHoldCommand(holdId), Ct);
         (await export.Handle(new ExportHeldChatCommand(holdId, "court order 4"), Ct)).Status.ShouldBe(ResultStatus.Conflict); // released: no longer exportable
+    }
+
+    [Fact]
+    public async Task AReportOfTheOtherOrganisationsMessageReachesItsModeratorsWithoutNamingTheReporter()
+    {
+        const string pair = "pair77";
+        long peerSeq, ownSeq;
+        string externalId;
+        // acme's copy of the chat: "a" talks to "g1" of globex, who wrote one message
+        await using (var acme = _database.For("acme"))
+        {
+            var chat = Conversation.StartExternal("a", pair, "globex", "g1", "Gina", _clock.Now);
+            await new EfRepository<Conversation>(acme).AddAsync(chat, Ct);
+            var message = chat.ReceiveExternal(null, "ext-1", "rude words", false, _clock.Now, _clock.Now);
+            await new EfRepository<Message>(acme).AddAsync(message, Ct);
+            await new EfRepository<Conversation>(acme).UpdateAsync(chat, Ct);
+            peerSeq = message.Seq;
+        }
+        // globex's copy: "g1" talks to "a" of acme; g1's message has the id acme knows it by
+        await using (var globex = _database.For("globex"))
+        {
+            var chat = Conversation.StartExternal("g1", pair, "acme", "a", "Ann", _clock.Now);
+            await new EfRepository<Conversation>(globex).AddAsync(chat, Ct);
+            var own = chat.Post("g1", "rude words", _clock.Now);
+            await new EfRepository<Message>(globex).AddAsync(own, Ct);
+            await new EfRepository<Conversation>(globex).UpdateAsync(chat, Ct);
+            ownSeq = own.Seq;
+            externalId = own.ExternalId;
+        }
+
+        // the reporting side sends the report across the one door
+        ReceiveExternalReportCommand? sent = null;
+        var peers = Substitute.For<IExternalPeers>();
+        peers.SendAsync(Arg.Any<string>(), Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => { sent = call.ArgAt<ICommand<Result<Result>>>(1) as ReceiveExternalReportCommand; return Result.Success(); });
+        var tenant = Substitute.For<ITenantContext>();
+        tenant.TenantId.Returns("acme");
+        await using (var acme = _database.For("acme"))
+        {
+            var chats = new EfRepository<Conversation>(acme);
+            var chat = (await chats.ListAsync(Ct)).Single(c => c.Kind == ConversationKind.External);
+            var report = new ReportMessageHandler(chats, new EfRepository<Message>(acme), new EfRepository<MessageReport>(acme), As("a"), _clock, Options.Create(new ChatOptions()), peers, tenant);
+            (await report.Handle(new ReportMessageCommand(chat.Id, peerSeq, "abuse", "very rude"), Ct)).IsSuccess.ShouldBeTrue();
+        }
+        await peers.Received(1).SendAsync("globex", Arg.Any<ICommand<Result<Result>>>(), Arg.Any<CancellationToken>());
+        sent.ShouldNotBeNull();
+        (sent.PairId, sent.FromTenant, sent.FromUser).ShouldBe((pair, "acme", "a"));
+
+        // the other side (globex's scope) takes it: the text is from its own copy; the reporter is only "external:acme"
+        await using (var globex = _database.For("globex"))
+        {
+            var reports = new EfRepository<MessageReport>(globex);
+            var receive = new ReceiveExternalReportHandler(new EfRepository<Conversation>(globex), new EfRepository<Message>(globex), reports, _clock, Options.Create(new ChatOptions()));
+            (await receive.Handle(sent with { ExternalId = "nope" }, Ct)).Status.ShouldBe(ResultStatus.NotFound);
+            (await receive.Handle(sent with { FromTenant = "initech" }, Ct)).Status.ShouldBe(ResultStatus.NotFound); // not the recorded peer
+            (await receive.Handle(sent with { ExternalId = externalId }, Ct)).IsSuccess.ShouldBeTrue();
+            (await receive.Handle(sent with { ExternalId = externalId }, Ct)).IsSuccess.ShouldBeTrue(); // again: no second row
+            var stored = (await reports.ListAsync(new ReportsSpec("open", 10), Ct)).Single();
+            (stored.ReporterId, stored.SenderId, stored.TextCopy, stored.Seq, stored.Reason, stored.Note).ShouldBe(("external:acme", "g1", "rude words", ownSeq, "abuse", "very rude"));
+        }
+
+        // acme's own message cannot be reported by globex's side through acme's scope when it is the peer's: the other direction is refused
+        await using (var acme = _database.For("acme"))
+        {
+            var receive = new ReceiveExternalReportHandler(new EfRepository<Conversation>(acme), new EfRepository<Message>(acme), new EfRepository<MessageReport>(acme), _clock, Options.Create(new ChatOptions()));
+            // "ext-1" is globex's message in acme's copy: acme is not the owner, so globex cannot report it to acme
+            (await receive.Handle(new ReceiveExternalReportCommand(pair, "globex", "g1", "ext-1", "spam", null), Ct)).Status.ShouldBe(ResultStatus.NotFound);
+        }
     }
 }
