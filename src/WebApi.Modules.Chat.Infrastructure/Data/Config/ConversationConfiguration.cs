@@ -13,7 +13,8 @@ public sealed class ConversationConfiguration : IEntityTypeConfiguration<Convers
         chat.Property(c => c.Title).HasMaxLength(Conversation.TitleMaxLength);
         chat.Property(c => c.Key).HasMaxLength(Conversation.KeyMaxLength).IsRequired();
         chat.Property(c => c.CreatedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
-        chat.Property(c => c.LastMessagePreview).HasMaxLength(Conversation.PreviewLength + 1);
+        // Room for a sealed preview (about a third larger, plus the nonce and tag).
+        chat.Property(c => c.LastMessagePreview).HasMaxLength(600);
         chat.Property(c => c.LastSeq).IsConcurrencyToken();
         chat.Property(c => c.PeerTenantId).HasMaxLength(100);
         chat.Property(c => c.PeerUserId).HasMaxLength(DataSchemaConstants.UserIdLength);
@@ -45,12 +46,13 @@ public sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
     {
         message.ToTable("messages");
         message.Property(m => m.SenderId).HasMaxLength(DataSchemaConstants.UserIdLength).IsRequired();
-        // Bounded, so every engine stores it as an ordinary string column (Oracle: NVARCHAR2(2000)).
-        message.Property(m => m.Text).HasMaxLength(Conversation.TextMaxLength).IsRequired();
+        // Not bounded in the database: a sealed text is about a third longer than the clear one (the domain still allows 2000 characters).
+        message.Property(m => m.Text).IsRequired();
+        message.Property(m => m.KeyVersion).HasDefaultValue(0);
         message.Property(m => m.MentionsCsv).HasMaxLength(1500).IsRequired();
         message.Property(m => m.ExternalId).HasMaxLength(40).IsRequired();
         message.HasIndex(m => new { m.ConversationId, m.ExternalId });
-        message.Property(m => m.AttachmentsJson).HasMaxLength(2000).IsRequired();
+        message.Property(m => m.AttachmentsJson).HasMaxLength(3000).IsRequired();
         message.Ignore(m => m.Attachments);
         message.Property(m => m.SearchText).HasMaxLength(Conversation.TextMaxLength).IsRequired();
         message.Ignore(m => m.Mentions);

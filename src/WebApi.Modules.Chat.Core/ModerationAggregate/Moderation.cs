@@ -40,6 +40,13 @@ public sealed class MessageReport : AggregateRoot<int>, ITenantOwned
     public string Reason { get; private set; } = "";
     public string Note { get; private set; } = "";
     public string TextCopy { get; private set; } = "";
+
+    /// <summary>Data layer only: puts back the clear text after reading a sealed row.</summary>
+    public void UseClearText(string note, string textCopy)
+    {
+        Note = note;
+        TextCopy = textCopy;
+    }
     public DateTimeOffset CreatedAt { get; private set; }
 
     /// <summary>open, dismissed or removed.</summary>

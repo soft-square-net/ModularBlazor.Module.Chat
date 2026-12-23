@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using soft.square.net.WebApi.Contracts.Security;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 
@@ -24,6 +25,19 @@ public sealed class ChatDatabase : IDisposable
     }
 
     public ChatDbContext For(string? tenantId) => new(_options, new TestTenant(tenantId));
+
+    /// <summary>The tenant context a request for this tenant would have.</summary>
+    public ITenantContext TenantOf(string tenantId) => new TestTenant(tenantId);
+
+    public ChatCipher CipherFor(string tenantId, ITenantDataKeys? keys) =>
+        new(_options, new TestTenant(tenantId), Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatCipher>.Instance, keys);
+
+    /// <summary>A context with the tenant's cipher, as the module's container builds it: it seals on save and opens on read while the tenant's switch is on.</summary>
+    public ChatDbContext ForEncrypted(string tenantId, ITenantDataKeys? keys)
+    {
+        var tenant = new TestTenant(tenantId);
+        return new ChatDbContext(_options, tenant, new ChatCipher(_options, tenant, Microsoft.Extensions.Logging.Abstractions.NullLogger<ChatCipher>.Instance, keys));
+    }
 
     public void Dispose() => _connection.Dispose();
 

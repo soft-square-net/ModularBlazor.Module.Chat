@@ -1010,6 +1010,46 @@
         }
       }
     },
+    "/api/chat/encryption": {
+      "get": {
+        "tags": [
+          "Encryption"
+        ],
+        "operationId": "Chat_GetEncryption",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chat/encryption/enable": {
+      "post": {
+        "tags": [
+          "Encryption"
+        ],
+        "operationId": "Chat_EnableEncryption",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncryptionDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/activity/badge": {
       "get": {
         "tags": [
@@ -2009,6 +2049,43 @@
             "type": "integer",
             "format": "int64",
             "default": 0
+          }
+        }
+      },
+      "EncryptionDto": {
+        "required": [
+          "available",
+          "enabled",
+          "activeKeyVersion",
+          "enabledAt",
+          "backfillDone",
+          "remaining"
+        ],
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "activeKeyVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "enabledAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "backfillDone": {
+            "type": "boolean"
+          },
+          "remaining": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -3096,6 +3173,9 @@
     },
     {
       "name": "External"
+    },
+    {
+      "name": "Encryption"
     },
     {
       "name": "Activity"

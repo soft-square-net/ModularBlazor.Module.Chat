@@ -14,10 +14,10 @@ public sealed class MessageReportConfiguration : IEntityTypeConfiguration<Messag
         report.Property(r => r.ResolvedBy).HasMaxLength(DataSchemaConstants.UserIdLength);
         report.Property(r => r.Reason).HasMaxLength(20).IsRequired();
         report.Property(r => r.Status).HasMaxLength(12).IsRequired();
-        report.Property(r => r.Note).HasMaxLength(500);
+        report.Property(r => r.Note).HasMaxLength(900);
         report.Property(r => r.PeerOutcome).HasMaxLength(12).IsRequired().HasDefaultValue("");
         report.Property(r => r.ResolutionNote).HasMaxLength(500);
-        report.Property(r => r.TextCopy).HasMaxLength(2000);
+        report.Property(r => r.TextCopy).IsRequired();
         report.HasIndex(r => new { r.TenantId, r.Status });
         report.HasIndex(r => new { r.TenantId, r.ReporterId, r.ConversationId, r.Seq }).IsUnique(); // one report per person and message
     }
@@ -57,5 +57,24 @@ public sealed class EraseRequestConfiguration : IEntityTypeConfiguration<EraseRe
         request.ToTable("erase_requests");
         request.Property(r => r.UserId).HasMaxLength(DataSchemaConstants.UserIdLength).IsRequired();
         request.HasIndex(r => new { r.TenantId, r.UserId, r.CompletedAt });
+    }
+}
+
+public sealed class ChatEncryptionSettingsConfiguration : IEntityTypeConfiguration<Core.EncryptionAggregate.ChatEncryptionSettings>
+{
+    public void Configure(EntityTypeBuilder<Core.EncryptionAggregate.ChatEncryptionSettings> settings)
+    {
+        settings.ToTable("encryption_settings");
+        settings.Property(s => s.EnabledBy).HasMaxLength(DataSchemaConstants.UserIdLength).IsRequired();
+    }
+}
+
+public sealed class ChatDataKeyConfiguration : IEntityTypeConfiguration<Core.EncryptionAggregate.ChatDataKey>
+{
+    public void Configure(EntityTypeBuilder<Core.EncryptionAggregate.ChatDataKey> key)
+    {
+        key.ToTable("data_keys");
+        key.Property(k => k.Wrapped).HasMaxLength(500).IsRequired();
+        key.HasIndex(k => new { k.TenantId, k.Version }).IsUnique();
     }
 }

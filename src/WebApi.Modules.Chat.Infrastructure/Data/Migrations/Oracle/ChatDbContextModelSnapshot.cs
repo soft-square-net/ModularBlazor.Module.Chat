@@ -190,8 +190,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.Property<string>("LastMessagePreview")
                         .IsRequired()
-                        .HasMaxLength(101)
-                        .HasColumnType("NVARCHAR2(101)");
+                        .HasMaxLength(600)
+                        .HasColumnType("NVARCHAR2(600)");
 
                     b.Property<long>("LastSeq")
                         .IsConcurrencyToken()
@@ -280,8 +280,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.Property<string>("AttachmentsJson")
                         .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("NVARCHAR2(2000)");
+                        .HasMaxLength(3000)
+                        .HasColumnType("NCLOB");
 
                     b.Property<int>("ConversationId")
                         .HasColumnType("NUMBER(10)");
@@ -299,6 +299,11 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
+
+                    b.Property<int>("KeyVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("MentionsCsv")
                         .IsRequired()
@@ -328,7 +333,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.Property<string>("Text")
                         .IsRequired()
-                        .HasMaxLength(2000)
                         .HasColumnType("NVARCHAR2(2000)");
 
                     b.HasKey("Id");
@@ -341,6 +345,77 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .IsUnique();
 
                     b.ToTable("chat_messages", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.EncryptionAggregate.ChatDataKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<string>("Wrapped")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("NVARCHAR2(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "Version")
+                        .IsUnique();
+
+                    b.ToTable("chat_data_keys", (string)null);
+                });
+
+            modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.EncryptionAggregate.ChatEncryptionSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("NUMBER(10)");
+
+                    OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ActiveKeyVersion")
+                        .HasColumnType("NUMBER(10)");
+
+                    b.Property<bool>("BackfillDone")
+                        .HasColumnType("BOOLEAN");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("BOOLEAN");
+
+                    b.Property<DateTimeOffset?>("EnabledAt")
+                        .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
+
+                    b.Property<string>("EnabledBy")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("NVARCHAR2(128)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("NVARCHAR2(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("chat_encryption_settings", (string)null);
                 });
 
             modelBuilder.Entity("soft.square.net.WebApi.Modules.Chat.Core.ExternalAggregate.ChatProfile", b =>
@@ -726,8 +801,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.Property<string>("Note")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("NVARCHAR2(500)");
+                        .HasMaxLength(900)
+                        .HasColumnType("NVARCHAR2(900)");
 
                     b.Property<string>("PeerOutcome")
                         .IsRequired()
@@ -778,7 +853,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
 
                     b.Property<string>("TextCopy")
                         .IsRequired()
-                        .HasMaxLength(2000)
                         .HasColumnType("NVARCHAR2(2000)");
 
                     b.HasKey("Id");

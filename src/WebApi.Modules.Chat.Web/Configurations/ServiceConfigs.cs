@@ -26,6 +26,7 @@ public static class ServiceConfigs
         services.AddScoped<AuditWriter>();
         services.AddScoped<MessageEraser>();
         services.AddHostedService<ChatRetention>();
+        services.AddHostedService<ChatEncryptionBackfill>();
         services.AddSingleton<PresenceTracker>();
         services.AddHostedService<ChatNotifier>();
         services.AddSingleton<IExternalPeers, TenantScopedPeers>();

@@ -236,3 +236,13 @@ Groups and channels of one organisation can call each other on a **self-hosted m
 - **Not stored or done**: no recording, no media on the server, no calls across organisations (they stay one-to-one, T5b). A design for group calls across organisations is in `docs/cross-tenant-group-calls-design.md` (proposal, not built).
 - **Playground**: starts a `livekit/livekit-server` container (pinned version, placeholder key and secret that exist only there, webhook back to the host). `Playground:Sfu=off` skips it. Media can only be tried on a real device: the in-app browser pane blocks the microphone and camera.
 - The client library `lib/livekit-client.umd.js` (LiveKit client 2.26.3, Apache-2.0, licence next to it) is loaded on the first group call.
+
+## Encryption at rest (T9)
+
+Off by default, per tenant. An administrator (`chat.manage`) switches it on with `POST /encryption/enable` (`GET /encryption` shows the state and how many older messages are still in clear text). From then on, message text and attachment lists, conversation previews and report copies are stored sealed (AES-256-GCM, `v{version}.{nonce}.{ciphertext}`, authenticated with the tenant and the field name). The use cases and the API see clear text: `ChatDataInterceptor` seals on save and opens on read. A background job (`ChatEncryptionBackfill`, every minute) seals what was written before the switch. There is no way back.
+
+- The data key is made by the host (`ITenantDataKeys`, platform 1.0.0-preview.45 or later) and stored wrapped in `chat.data_keys`. **If the host's key ring is lost, sealed data cannot be read:** back the key ring up with the database.
+- Sealed text cannot be searched in the database, so search covers the newest `Chat:EncryptedSearchWindow` messages (default 1000) of your conversations.
+- Each organisation encrypts its own copy of a chat with another organisation.
+- Not built: key rotation, switching off.
+
