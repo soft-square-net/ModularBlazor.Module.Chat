@@ -1,6 +1,6 @@
 # T8 — Group calls across organisations (design, not built)
 
-Status: proposal for review, nothing built. Needs the decisions at the end before any code.
+Status: the five decisions at the end were accepted as recommended on 2026-12-23. Nothing is built yet.
 
 ## Where we are
 
@@ -68,10 +68,10 @@ Recommendation: **A now**. B only when external group chats exist.
 
 Real audio and video (the built-in browser blocks the microphone and camera). We can test token minting, both sides' refusals, the add-colleague consent, the notices and the UI shell. A real cross-organisation call needs two devices (or two profiles on two machines) and a running LiveKit.
 
-## Decisions needed
+## Decisions (accepted as recommended, 2026-12-23)
 
-1. Option A (pair room, two organisations) as the first step, with B waiting for external group chats? (recommended)
-2. Colleagues can be added only with the other side's pair member agreeing (recommended), or freely?
-3. Only the host's pair member can mute and remove (recommended), or both pair members for their own side's guests?
-4. New flag `AllowGroupCalls` on both tenants, default off (recommended), or reuse `AllowCalls`?
-5. One platform-wide SFU with the secret kept at host level (recommended), or an SFU per tenant?
+1. Option A first: a pair room for two organisations; option B waits for external group chats.
+2. Colleagues are added only with the other side's pair member agreeing.
+3. Only the host's pair member can mute and remove people.
+4. New flag `AllowGroupCalls` on both tenants, default off (not a reuse of `AllowCalls`).
+5. One platform-wide SFU, the secret kept at host level.
