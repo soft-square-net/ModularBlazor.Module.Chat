@@ -46,8 +46,17 @@ public static class LiveKit
         return (room[5..last], id);
     }
 
+    /// <summary>The display name of a tenant for the tiles of a pair room, or null when the deployment does not know it.</summary>
+    public static string? OrganisationOf(Contracts.Tenancy.ITenantDirectory? directory, string tenantId) => OrganisationName(directory?.Find(tenantId)?.Name);
+
+    private static string? OrganisationName(string? name)
+    {
+        var clean = name?.Trim();
+        return string.IsNullOrEmpty(clean) ? null : clean.Length > 100 ? clean[..100] : clean;
+    }
+
     /// <summary>A token that lets <paramref name="identity"/> join only <paramref name="room"/>. <paramref name="admin"/> adds the right to mute and remove people.</summary>
-    public static string Token(ChatOptions o, string room, string identity, string name, bool admin, DateTimeOffset now)
+    public static string Token(ChatOptions o, string room, string identity, string name, bool admin, DateTimeOffset now, string? organisation = null)
     {
         var claims = new Dictionary<string, object>
         {
@@ -61,6 +70,8 @@ public static class LiveKit
                 ["room"] = room, ["roomJoin"] = true, ["canPublish"] = true, ["canSubscribe"] = true, ["canPublishData"] = true, ["roomAdmin"] = admin,
             },
         };
+        // The person's organisation, for the tile caption in a room shared by two organisations (T8). The page reads it from the participant's metadata.
+        if (OrganisationName(organisation) is { } org) claims["metadata"] = System.Text.Json.JsonSerializer.Serialize(new { org });
         return Sign(claims, o.SfuApiSecret!);
     }
 

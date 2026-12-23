@@ -253,7 +253,7 @@ public sealed class ListCallInvitationsHandler(IReadRepository<ExternalCallGuest
 public sealed record JoinCallGuestRoomCommand(string PairId, string? Media) : ICommand<Result<RoomDto>>;
 
 public sealed class JoinCallGuestRoomHandler(IReadRepository<ExternalCallGuest> guests, IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies,
-    IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, IOptions<ChatOptions> options, TimeProvider clock)
+    IExternalPeers peers, ITenantContext tenant, IAccessScopes access, ChatNames names, IOptions<ChatOptions> options, TimeProvider clock, ITenantDirectory? directory = null)
     : ICommandHandler<JoinCallGuestRoomCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(JoinCallGuestRoomCommand command, CancellationToken ct)
@@ -273,7 +273,7 @@ public sealed class JoinCallGuestRoomHandler(IReadRepository<ExternalCallGuest> 
         if (LiveKit.HostTenant(mine, other) == mine)
         {
             var room = LiveKit.PairRoomName(mine, command.PairId);
-            var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: false, clock.GetUtcNow());
+            var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: false, clock.GetUtcNow(), LiveKit.OrganisationOf(directory, mine));
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }
         var answer = await peers.SendAsync(other, new RequestExternalRoomTokenCommand(command.PairId, mine, me, who, media), ct);

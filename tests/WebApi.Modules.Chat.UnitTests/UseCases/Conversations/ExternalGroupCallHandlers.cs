@@ -66,6 +66,16 @@ public class ExternalGroupCallHandlers
         new("pair", fromTenant, fromUser, name, media);
 
     [Fact]
+    public void TheTokenCarriesTheOrganisationOnlyWhenThereIsOne()
+    {
+        var withOrg = LiveKit.Token(_options, "chatx-acme-p", "globex:z", "Zed", false, _clock.GetUtcNow(), "Globex News");
+        Claims(withOrg).GetProperty("metadata").GetString().ShouldBe("{\"org\":\"Globex News\"}");
+        Claims(LiveKit.Token(_options, "chatx-acme-p", "globex:z", "Zed", false, _clock.GetUtcNow(), "  ")).TryGetProperty("metadata", out _).ShouldBeFalse();
+        Claims(LiveKit.Token(_options, "chat-acme-7", "u", "U", false, _clock.GetUtcNow())).TryGetProperty("metadata", out _).ShouldBeFalse();
+        LiveKit.OrganisationOf(null, "acme").ShouldBeNull();
+    }
+
+    [Fact]
     public void BothSidesAgreeOnTheHostAndThePairRoomCannotBeReadAsATenantRoom()
     {
         LiveKit.HostTenant("acme", "globex").ShouldBe("acme");

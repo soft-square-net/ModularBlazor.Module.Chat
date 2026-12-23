@@ -107,6 +107,14 @@ window.chatRoom = (() => {
     });
   }
 
+  // In a room shared by two organisations the token carries the person's organisation in the metadata; show it next to the name.
+  function label(p) {
+    let org = "";
+    try { org = (JSON.parse(p.metadata || "{}").org || "").toString(); } catch (_) { /* no metadata */ }
+    const name = p.name || p.identity;
+    return org ? name + " \u00b7 " + org : name;
+  }
+
   function tile(id, name, local) {
     let el = document.getElementById("ch-tile-" + id);
     if (el) return el;
@@ -126,7 +134,7 @@ window.chatRoom = (() => {
   function count() { host?.invokeMethodAsync("OnRoomCount", room ? room.remoteParticipants.size + 1 : 0); }
 
   function attach(track, participant) {
-    const el = tile(participant.identity, participant.name, participant === room.localParticipant);
+    const el = tile(participant.identity, label(participant), participant === room.localParticipant);
     if (participant !== room.localParticipant || track.kind === "video") {
       const media = track.attach();
       media.dataset.kind = track.kind;
@@ -145,7 +153,7 @@ window.chatRoom = (() => {
     room
       .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => attach(track, participant))
       .on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((e) => e.remove()))
-      .on(RoomEvent.ParticipantConnected, (p) => { tile(p.identity, p.name, false); count(); })
+      .on(RoomEvent.ParticipantConnected, (p) => { tile(p.identity, label(p), false); count(); })
       .on(RoomEvent.ParticipantDisconnected, (p) => { untile(p.identity); count(); })
       .on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
         const ids = new Set(speakers.map((p) => p.identity));
@@ -167,10 +175,10 @@ window.chatRoom = (() => {
       return name === "NotFoundError" ? "nodevice" : "denied";
     }
     const me = room.localParticipant;
-    tile(me.identity, me.name, true);
+    tile(me.identity, label(me), true);
     me.trackPublications.forEach((pub) => { if (pub.track && pub.kind === Track.Kind.Video) attach(pub.track, me); });
     room.remoteParticipants.forEach((p) => {
-      tile(p.identity, p.name, false);
+      tile(p.identity, label(p), false);
       p.trackPublications.forEach((pub) => { if (pub.track) attach(pub.track, p); });
     });
     count();
