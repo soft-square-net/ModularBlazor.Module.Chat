@@ -21,3 +21,13 @@ public sealed class EnableEncryption : IEndpoint
     private static async Task<Results<Ok<EncryptionDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
         (await sender.Send(new EnableEncryptionCommand(), ct)).ToOkResult();
 }
+
+/// <summary>POST /encryption/rotate: make a new data key; new values use it and the background job seals the older ones again.</summary>
+public sealed class RotateEncryption : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder encryption) =>
+        encryption.MapPost("/rotate", HandleAsync).RequirePermission(ChatPermissions.Manage).WithName("Chat_RotateEncryption");
+
+    private static async Task<Results<Ok<EncryptionDto>, ProblemHttpResult>> HandleAsync(ISender sender, CancellationToken ct) =>
+        (await sender.Send(new RotateEncryptionCommand(), ct)).ToOkResult();
+}
