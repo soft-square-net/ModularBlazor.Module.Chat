@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Modules.Chat.Core.CallAggregate;
@@ -47,7 +48,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         if (!CallSignals.Media.Contains(media)) return Result<RoomDto>.Invalid(new ValidationError("A call is audio or video."));
         var chat = await chats.FirstOrDefaultAsync(new ConversationByIdSpec(command.ConversationId), ct);
         if (chat is null || !chat.HasMember(me)) return Result<RoomDto>.NotFound("Conversation not found.");
-        if (chat.Kind == ConversationKind.External) return await JoinExternalAsync(chat, me, tenantId, media, o, ct);
+        if (chat.Kind == ConversationKind.External) return await JoinExternalAsync(chat, me, tenantId, media, command.Ring, o, ct);
         if (chat.Kind is not (ConversationKind.Group or ConversationKind.Channel)) return Result<RoomDto>.Invalid(new ValidationError("Group calls are for groups and channels."));
 
         var room = LiveKit.RoomName(tenantId, chat.Id);
@@ -66,7 +67,7 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
     /// the tenant with the smaller id is the host that mints the tokens. The host's person gets theirs here; the other side asks the
     /// host through the module's single door between tenants, so only the host ever signs a token for the other side.
     /// </summary>
-    private async Task<Result<RoomDto>> JoinExternalAsync(Conversation chat, string me, string mine, string media, ChatOptions o, CancellationToken ct)
+    private async Task<Result<RoomDto>> JoinExternalAsync(Conversation chat, string me, string mine, string media, bool ring, ChatOptions o, CancellationToken ct)
     {
         const string off = "Group calls with other organisations are switched off for your organisation, or for that one.";
         if (policies is null || blocks is null || peers is null || chat.PeerTenantId is not { Length: > 0 } other || chat.PeerUserId is not { Length: > 0 } peerUser)
@@ -80,10 +81,20 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         {
             var room = LiveKit.PairRoomName(pairId);
             var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow());
+            if (ring) await RingAsync(other, pairId, mine, me, who, media, ct);
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }
         var answer = await peers.SendAsync(other, new RequestExternalRoomTokenCommand(pairId, mine, me, who, media), ct);
-        return answer.IsSuccess ? Result<RoomDto>.Success(answer.Value) : Result<RoomDto>.Forbidden("The other organisation could not take the call.");
+        if (!answer.IsSuccess) return Result<RoomDto>.Forbidden("The other organisation could not take the call.");
+        if (ring) await RingAsync(other, pairId, mine, me, who, media, ct);
+        return Result<RoomDto>.Success(answer.Value);
+    }
+
+    /// <summary>Tells the other organisation's person that a call began. Best effort: the call itself does not depend on it.</summary>
+    private async Task RingAsync(string other, string pairId, string mine, string me, string who, string media, CancellationToken ct)
+    {
+        try { await peers!.SendAsync(other, new ReceiveExternalGroupRingCommand(pairId, mine, me, who, media), ct); }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* nobody is rung; the person who started is still in the room */ }
     }
 }
 
@@ -168,5 +179,53 @@ public sealed class ListCallsHandler(IReadRepository<Conversation> chats, IReadR
         var list = await calls.ListAsync(new CallsOfSpec(chat.Id, 20), ct);
         var who = await names.ResolveAsync(list.Where(c => c.StartedBy is not null).Select(c => c.StartedBy!), ct);
         return Result<IReadOnlyList<CallDto>>.Success([.. list.Select(c => new CallDto(c.Id, c.StartedBy, c.StartedBy is null ? null : who.GetValueOrDefault(c.StartedBy, c.StartedBy), c.StartedAt, c.EndedAt, c.Peak))]);
+    }
+}
+
+/// <summary>Keeps one ring from following another too fast for the same pair, so a person cannot make the other side's phone ring all day (per process).</summary>
+public sealed class ExternalRingThrottle(TimeProvider clock)
+{
+    public static readonly TimeSpan Gap = TimeSpan.FromSeconds(30);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _last = new();
+
+    /// <summary>True when a ring for this pair may go out now (and notes it).</summary>
+    public bool Allow(string tenantId, string pairId)
+    {
+        var now = clock.GetUtcNow();
+        var key = tenantId + "|" + pairId;
+        var allowed = false;
+        _last.AddOrUpdate(key, _ => { allowed = true; return now; }, (_, last) => { allowed = now - last >= Gap; return allowed ? now : last; });
+        if (_last.Count > 5000) foreach (var old in _last.Where(e => now - e.Value > Gap).Select(e => e.Key).ToList()) _last.TryRemove(old, out _);
+        return allowed;
+    }
+}
+
+/// <summary>
+/// The other organisation's person started the call of your shared chat (internal: only the module's own door runs it). Checked like
+/// an incoming message: the chat's recorded peer, your policy and block list. It rings the local person only, over the live hub;
+/// nothing is stored. The notice is the same one a group call sends, so the page shows the usual Join banner.
+/// </summary>
+public sealed record ReceiveExternalGroupRingCommand(string PairId, string FromTenant, string FromUser, string DisplayName, string Media) : ICommand<Result>;
+
+public sealed class ReceiveExternalGroupRingHandler(IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies, IReadRepository<ExternalBlock> blocks,
+    ChatLive live, IOptions<ChatOptions> options, ITenantContext tenant, ExternalRingThrottle? throttle = null) : ICommandHandler<ReceiveExternalGroupRingCommand, Result>
+{
+    public async ValueTask<Result> Handle(ReceiveExternalGroupRingCommand command, CancellationToken ct)
+    {
+        var o = options.Value;
+        if (!o.CallsEnabled || !o.GroupCallsOn) return Result.Forbidden();
+        if (!CallSignals.Media.Contains(command.Media)) return Result.Invalid(new ValidationError("A call is audio or video."));
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(command.PairId)), ct);
+        if (chat is null || chat.Kind != ConversationKind.External || chat.PeerTenantId != command.FromTenant || chat.PeerUserId != command.FromUser) return Result.NotFound();
+        if (!ExternalPolicy.AllowsGroupCalls(await policies.FirstOrDefaultAsync(new PolicySpec(), ct), command.FromTenant)) return Result.Forbidden();
+        var local = chat.Members.FirstOrDefault()?.UserId;
+        if (local is null || await blocks.FirstOrDefaultAsync(new BlockedSpec(local, command.FromTenant, command.FromUser), ct) is not null) return Result.Forbidden();
+        if (throttle is not null && tenant.TenantId is { Length: > 0 } mine && !throttle.Allow(mine, command.PairId)) return Result.Conflict("Rung a moment ago.");
+
+        var name = command.DisplayName.Trim();
+        if (name.Length == 0) name = chat.Title;
+        if (name.Length > 100) name = name[..100];
+        await live.GroupCallAsync(chat, command.FromUser, new { conversationId = chat.Id, from = command.FromUser, name, media = command.Media, title = chat.Title });
+        return Result.Success();
     }
 }
