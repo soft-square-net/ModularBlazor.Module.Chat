@@ -50,6 +50,7 @@ public sealed class ChatRoutes : ICarterModule
         Externals.ListCallGuests.Map(external);
         Externals.AcceptCallGuest.Map(external);
         Externals.DeclineCallGuest.Map(external);
+        Externals.RemoveCallGuest.Map(external);
         Externals.ListCallInvitations.Map(external);
 
         var activity = app.MapGroup("/activity").WithTags("Activity").AddEndpointFilter<ChatProblemsFilter>();

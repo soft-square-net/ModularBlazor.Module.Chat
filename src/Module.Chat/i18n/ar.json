@@ -261,5 +261,7 @@
   "Choose at least one colleague who is not in the call yet.": "اختر زميلًا واحدًا على الأقل لم تتم إضافته إلى المكالمة بعد.",
   "At most 5 at a time.": "خمسة كحد أقصى في المرة الواحدة.",
   "At most 10 colleagues can be added to one call.": "يمكن إضافة عشرة زملاء كحد أقصى إلى مكالمة واحدة.",
-  "This request has been answered already.": "تم الرد على هذا الطلب مسبقًا."
+  "This request has been answered already.": "تم الرد على هذا الطلب مسبقًا.",
+  "Withdraw": "سحب الطلب",
+  "This colleague is not in the call.": "هذا الزميل ليس في المكالمة."
 }

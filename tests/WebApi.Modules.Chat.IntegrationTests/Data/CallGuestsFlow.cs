@@ -98,6 +98,8 @@ public sealed class CallGuestsFlow : IDisposable
                 return await new ProposeCallGuestsHandler(chats, guests, new EfRepository<ExternalPolicy>(context), new EfRepository<ExternalBlock>(context), Live, _clock).Handle(propose, Ct);
             case ReceiveCallGuestAnswerCommand answer:
                 return await new ReceiveCallGuestAnswerHandler(chats, guests, Live, _clock).Handle(answer, Ct);
+            case ReceiveCallGuestRemovedCommand removed:
+                return await new ReceiveCallGuestRemovedHandler(chats, guests, Live, _clock).Handle(removed, Ct);
             default:
                 throw new InvalidOperationException(command.GetType().Name);
         }
@@ -123,6 +125,19 @@ public sealed class CallGuestsFlow : IDisposable
         await using var context = _database.For(tenant);
         return await new AnswerCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), _clock)
             .Handle(new AnswerCallGuestCommand(guestId, accept), Ct);
+    }
+
+    private async Task<Result<CallGuestDto>> RemoveAsync(string tenant, string user, int guestId)
+    {
+        await using var context = _database.For(tenant);
+        return await new RemoveCallGuestHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), Door(), Tenant(tenant), As(user), Live, _clock)
+            .Handle(new RemoveCallGuestCommand(guestId), Ct);
+    }
+
+    private async Task<IReadOnlyList<CallGuestDto>> ListAsync(string tenant, string user, int chat)
+    {
+        await using var context = _database.For(tenant);
+        return (await new ListCallGuestsHandler(new EfRepository<Conversation>(context), new EfRepository<ExternalCallGuest>(context), As(user)).Handle(new ListCallGuestsQuery(chat), Ct)).Value;
     }
 
     private async Task<Result<RoomDto>> JoinAsync(string tenant, string user)
@@ -168,6 +183,40 @@ public sealed class CallGuestsFlow : IDisposable
         var claims = Claims(room.Value.Token);
         claims.GetProperty("sub").GetString().ShouldBe("globex:g2");
         claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EitherPairMemberCanTakeAColleagueOutAndTheyGetNoNewToken()
+    {
+        var (acmeChat, globexChat) = await SeedPairAsync();
+        await AddAsync("globex", "g1", globexChat, "g2", "g3");
+        var incoming = (await ListAsync("acme", "a", acmeChat)).Single(g => g.Name == "Name g2").Id;
+        (await AnswerAsync("acme", "a", incoming, true)).IsSuccess.ShouldBeTrue();
+        (await JoinAsync("globex", "g2")).IsSuccess.ShouldBeTrue();
+
+        // acme's pair member takes the colleague out: both sides close the row, and the colleague gets no token any more
+        (await RemoveAsync("acme", "someone-else", incoming)).Status.ShouldBe(ResultStatus.NotFound);
+        (await RemoveAsync("acme", "a", incoming)).Value.Status.ShouldBe("removed");
+        (await JoinAsync("globex", "g2")).Status.ShouldBe(ResultStatus.NotFound);
+        (await ListAsync("globex", "g1", globexChat)).Single(g => g.Name == "Name g2").Status.ShouldBe("removed");
+        (await RemoveAsync("acme", "a", incoming)).Status.ShouldBe(ResultStatus.Conflict);
+
+        // globex's pair member withdraws the colleague still waiting
+        var waiting = (await ListAsync("globex", "g1", globexChat)).Single(g => g.Name == "Name g3").Id;
+        (await RemoveAsync("globex", "g1", waiting)).Value.Status.ShouldBe("removed");
+        (await ListAsync("acme", "a", acmeChat)).Single(g => g.Name == "Name g3").Status.ShouldBe("removed");
+        (await AnswerAsync("acme", "a", (await ListAsync("acme", "a", acmeChat)).Single(g => g.Name == "Name g3").Id, true)).Status.ShouldBe(ResultStatus.Conflict);
+
+        // a removed colleague can be proposed again, and the limit counts only people who are in or waiting
+        (await AddAsync("globex", "g1", globexChat, "g2")).IsSuccess.ShouldBeTrue();
+
+        // acme can also revoke a colleague of its own that globex accepted
+        await AddAsync("acme", "a", acmeChat, "a2");
+        var theirs = (await ListAsync("globex", "g1", globexChat)).Single(g => g.Name == "Name a2").Id;
+        await AnswerAsync("globex", "g1", theirs, true);
+        var ours = (await ListAsync("acme", "a", acmeChat)).Single(g => g.Name == "Name a2").Id;
+        (await RemoveAsync("acme", "a", ours)).Value.Status.ShouldBe("removed");
+        (await ListAsync("globex", "g1", globexChat)).Single(g => g.Name == "Name a2").Status.ShouldBe("removed");
     }
 
     [Fact]

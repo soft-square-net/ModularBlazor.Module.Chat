@@ -45,6 +45,16 @@ public sealed class DeclineCallGuest : IEndpoint
         (await sender.Send(new AnswerCallGuestCommand(id, false), ct)).ToOkResult();
 }
 
+/// <summary>DELETE /external/call-guests/{id}: take a colleague out of the call, or withdraw a proposal that is still waiting.</summary>
+public sealed class RemoveCallGuest : IEndpoint
+{
+    public static RouteHandlerBuilder Map(IEndpointRouteBuilder external) =>
+        external.MapDelete("/call-guests/{id:int}", HandleAsync).RequirePermission(ChatPermissions.Call).WithName("Chat_RemoveCallGuest");
+
+    private static async Task<Results<Ok<CallGuestDto>, ProblemHttpResult>> HandleAsync(int id, ISender sender, CancellationToken ct) =>
+        (await sender.Send(new RemoveCallGuestCommand(id), ct)).ToOkResult();
+}
+
 /// <summary>GET /external/call-invitations: the calls with another organisation this person was added to and may join.</summary>
 public sealed class ListCallInvitations : IEndpoint
 {

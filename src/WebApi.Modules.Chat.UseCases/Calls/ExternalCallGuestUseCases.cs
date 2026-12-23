@@ -68,7 +68,7 @@ public sealed class AddCallGuestsHandler(IReadRepository<Conversation> chats, IR
 
         var pairId = chat.Key[2..];
         var existing = await guests.ListAsync(new CallGuestsOfPairSpec(pairId), ct);
-        var taken = existing.Where(g => g.Direction == GuestDirection.Outgoing && g.Status != GuestStatus.Declined).Select(g => g.UserId).ToHashSet(StringComparer.Ordinal);
+        var taken = existing.Where(g => g.Direction == GuestDirection.Outgoing && g.Status is GuestStatus.Pending or GuestStatus.Accepted).Select(g => g.UserId).ToHashSet(StringComparer.Ordinal);
 
         var wanted = command.UserIds.Where(u => !string.IsNullOrWhiteSpace(u) && u != me && !taken.Contains(u)).Distinct(StringComparer.Ordinal).ToList();
         if (wanted.Count == 0) return Result<IReadOnlyList<CallGuestDto>>.Invalid(new ValidationError("UserIds", "Choose at least one colleague who is not in the call yet."));
@@ -105,7 +105,7 @@ public sealed class ProposeCallGuestsHandler(IReadRepository<Conversation> chats
         if (command.Guests.Count is 0 or > ExternalCallGuest.PerRequest) return Result.Invalid(new ValidationError("Guests", "Between 1 and 5 colleagues at a time."));
 
         var existing = await guests.ListAsync(new CallGuestsOfPairSpec(command.PairId), ct);
-        var live_ = existing.Where(g => g.Direction == GuestDirection.Incoming && g.Status != GuestStatus.Declined).Select(g => g.UserId).ToHashSet(StringComparer.Ordinal);
+        var live_ = existing.Where(g => g.Direction == GuestDirection.Incoming && g.Status is GuestStatus.Pending or GuestStatus.Accepted).Select(g => g.UserId).ToHashSet(StringComparer.Ordinal);
         var fresh = command.Guests.Where(g => !string.IsNullOrWhiteSpace(g.UserId) && g.UserId.Length <= ExternalCallGuest.UserIdMaxLength && !live_.Contains(g.UserId))
             .DistinctBy(g => g.UserId, StringComparer.Ordinal).ToList();
         if (live_.Count + fresh.Count > ExternalCallGuest.PerPair) return Result.Conflict("Too many colleagues for one call.");
@@ -172,6 +172,57 @@ public sealed class ReceiveCallGuestAnswerHandler(IReadRepository<Conversation> 
         await guests.UpdateAsync(row, ct);
         if (chat.Members.FirstOrDefault()?.UserId is { } local) await live.CallGuestsAsync(local, ct);
         if (command.Accepted) await live.CallGuestsAsync(row.UserId, ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// Either pair member takes a colleague out of the call, or withdraws a proposal that is still waiting. The other organisation is told
+/// first; then the row is closed here. The colleague can no longer join. Someone already in the room stays until their token lapses
+/// (the host's pair member can remove them from the room with the usual room controls).
+/// </summary>
+public sealed record RemoveCallGuestCommand(int GuestId) : ICommand<Result<CallGuestDto>>;
+
+public sealed class RemoveCallGuestHandler(IReadRepository<Conversation> chats, IRepository<ExternalCallGuest> guests, IExternalPeers peers, ITenantContext tenant,
+    IAccessScopes access, ChatLive live, TimeProvider clock) : ICommandHandler<RemoveCallGuestCommand, Result<CallGuestDto>>
+{
+    public async ValueTask<Result<CallGuestDto>> Handle(RemoveCallGuestCommand command, CancellationToken ct)
+    {
+        if (access.UserId is not { Length: > 0 } me || tenant.TenantId is not { Length: > 0 } mine) return Result<CallGuestDto>.Unauthorized("Sign in first.");
+        var row = await guests.FirstOrDefaultAsync(new CallGuestByIdSpec(command.GuestId), ct);
+        if (row is null) return Result<CallGuestDto>.NotFound();
+        var chat = await chats.FirstOrDefaultAsync(new ConversationByKeySpec(Conversation.ExternalKey(row.PairId)), ct);
+        if (chat is not { Kind: ConversationKind.External } || !chat.HasMember(me) || chat.PeerTenantId is not { Length: > 0 } other) return Result<CallGuestDto>.NotFound();
+        if (row.Status is not (GuestStatus.Pending or GuestStatus.Accepted)) return Result<CallGuestDto>.Conflict("This colleague is not in the call.");
+
+        var told = await peers.SendAsync(other, new ReceiveCallGuestRemovedCommand(row.PairId, mine, me, row.UserId, row.Direction == GuestDirection.Outgoing), ct);
+        if (!told.IsSuccess) return Result<CallGuestDto>.Forbidden("The other organisation could not be reached. Try again later.");
+        row.Remove(clock.GetUtcNow());
+        await guests.UpdateAsync(row, ct);
+        if (row.Direction == GuestDirection.Outgoing) await live.CallGuestsAsync(row.UserId, ct);
+        return CallGuestDto.Of(row);
+    }
+}
+
+/// <summary>Run in the other organisation (internal): its pair member removed a colleague. <paramref name="TheirColleague"/> is true when the colleague was theirs, false when it was one of ours.</summary>
+public sealed record ReceiveCallGuestRemovedCommand(string PairId, string FromTenant, string FromUser, string GuestUserId, bool TheirColleague) : ICommand<Result>;
+
+public sealed class ReceiveCallGuestRemovedHandler(IReadRepository<Conversation> chats, IRepository<ExternalCallGuest> guests, ChatLive live, TimeProvider clock)
+    : ICommandHandler<ReceiveCallGuestRemovedCommand, Result>
+{
+    public async ValueTask<Result> Handle(ReceiveCallGuestRemovedCommand command, CancellationToken ct)
+    {
+        var chat = await ExternalCallGuests.PairChatFromAsync(chats, command.PairId, command.FromTenant, command.FromUser, ct);
+        if (chat is null) return Result.NotFound();
+        // Their colleague is an incoming row here; one of ours is an outgoing row.
+        var direction = command.TheirColleague ? GuestDirection.Incoming : GuestDirection.Outgoing;
+        var row = (await guests.ListAsync(new CallGuestsOfPairSpec(command.PairId), ct))
+            .FirstOrDefault(g => g.Direction == direction && g.UserId == command.GuestUserId && g.Status is GuestStatus.Pending or GuestStatus.Accepted);
+        if (row is null) return Result.NotFound();
+        row.Remove(clock.GetUtcNow());
+        await guests.UpdateAsync(row, ct);
+        if (chat.Members.FirstOrDefault()?.UserId is { } local) await live.CallGuestsAsync(local, ct);
+        if (direction == GuestDirection.Outgoing) await live.CallGuestsAsync(row.UserId, ct);
         return Result.Success();
     }
 }

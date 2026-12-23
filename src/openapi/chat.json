@@ -955,6 +955,38 @@
         }
       }
     },
+    "/api/chat/external/call-guests/{id}": {
+      "delete": {
+        "tags": [
+          "External"
+        ],
+        "operationId": "Chat_RemoveCallGuest",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallGuestDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/chat/external/call-invitations": {
       "get": {
         "tags": [
