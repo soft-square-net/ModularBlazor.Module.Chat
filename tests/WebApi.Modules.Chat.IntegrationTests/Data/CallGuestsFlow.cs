@@ -144,7 +144,7 @@ public sealed class CallGuestsFlow : IDisposable
     {
         await using var context = _database.For(tenant);
         return await new JoinCallGuestRoomHandler(new EfRepository<ExternalCallGuest>(context), new EfRepository<Conversation>(context), new EfRepository<ExternalPolicy>(context),
-            Door(), Tenant(tenant), As(user), Names(), Options.Create(_options), _clock).Handle(new JoinCallGuestRoomCommand(Pair, "audio"), Ct);
+            Door(), Tenant(tenant), As(user), Names(), Options.Create(_options), _clock, null, new EfRepository<ExternalBlock>(context)).Handle(new JoinCallGuestRoomCommand(Pair, "audio"), Ct);
     }
 
     [Fact]
@@ -183,6 +183,27 @@ public sealed class CallGuestsFlow : IDisposable
         var claims = Claims(room.Value.Token);
         claims.GetProperty("sub").GetString().ShouldBe("globex:g2");
         claims.GetProperty("video").GetProperty("roomAdmin").GetBoolean().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AColleagueWhoBlockedTheOtherOrganisationsPersonIsNeitherInvitedNorGivenAToken()
+    {
+        var (acmeChat, globexChat) = await SeedPairAsync();
+        await AddAsync("globex", "g1", globexChat, "g2");
+        var incoming = (await ListAsync("acme", "a", acmeChat)).Single().Id;
+        (await AnswerAsync("acme", "a", incoming, true)).IsSuccess.ShouldBeTrue();
+        (await JoinAsync("globex", "g2")).IsSuccess.ShouldBeTrue();
+
+        // g2 blocks acme's pair member: their own block list counts, although the pair members agreed
+        await using (var context = _database.For("globex"))
+            await new EfRepository<ExternalBlock>(context).AddAsync(new ExternalBlock("g2", "acme", "a", DateTimeOffset.UtcNow), Ct);
+        (await JoinAsync("globex", "g2")).Status.ShouldBe(ResultStatus.Forbidden);
+        await using (var context = _database.For("globex"))
+        {
+            var invitations = await new ListCallInvitationsHandler(new EfRepository<ExternalCallGuest>(context), new EfRepository<Conversation>(context), As("g2"), new EfRepository<ExternalBlock>(context))
+                .Handle(new ListCallInvitationsQuery(), Ct);
+            invitations.Value.ShouldBeEmpty();
+        }
     }
 
     [Fact]

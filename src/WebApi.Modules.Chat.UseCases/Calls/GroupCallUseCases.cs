@@ -81,12 +81,12 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         {
             var room = LiveKit.PairRoomName(mine, pairId);
             var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow(), LiveKit.OrganisationOf(directory, mine));
-            if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, live, chat, pairId, who, media, ct); }
+            if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, blocks, live, chat, pairId, who, media, ct); }
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }
         var answer = await peers.SendAsync(other, new RequestExternalRoomTokenCommand(pairId, mine, me, who, media), ct);
         if (!answer.IsSuccess) return Result<RoomDto>.Forbidden("The other organisation could not take the call.");
-        if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, live, chat, pairId, who, media, ct); }
+        if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, blocks, live, chat, pairId, who, media, ct); }
         return Result<RoomDto>.Success(answer.Value);
     }
 
@@ -94,13 +94,17 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
     /// Rings the colleagues of this organisation that the other side accepted for the call of this pair. Best effort, and only live
     /// notices: nothing is stored. Used by the starter's side and, when the other organisation rings, by the receiving side.
     /// </summary>
-    internal static async Task RingColleaguesAsync(IReadRepository<ExternalCallGuest>? guests, ChatLive live, Conversation chat, string pairId, string who, string media, CancellationToken ct)
+    internal static async Task RingColleaguesAsync(IReadRepository<ExternalCallGuest>? guests, IReadRepository<ExternalBlock>? blocks, ChatLive live, Conversation chat, string pairId, string who, string media, CancellationToken ct)
     {
         if (guests is null) return;
         try
         {
             var own = (await guests.ListAsync(new CallGuestsOfPairSpec(pairId), ct))
                 .Where(g => g.Direction == GuestDirection.Outgoing && g.Status == GuestStatus.Accepted).Select(g => g.UserId).Distinct(StringComparer.Ordinal).ToList();
+            // A colleague who blocked the other organisation's person is not rung.
+            if (blocks is not null && chat.PeerTenantId is { Length: > 0 } t && chat.PeerUserId is { Length: > 0 } u)
+                foreach (var colleague in own.ToList())
+                    if (await blocks.FirstOrDefaultAsync(new BlockedSpec(colleague, t, u), ct) is not null) own.Remove(colleague);
             if (own.Count > 0) await live.GuestRingAsync(own, new { conversationId = 0, from = "", name = who, media, title = chat.Title, pairId });
         }
         catch (Exception) when (!ct.IsCancellationRequested) { /* the colleagues still see the call in their list */ }
@@ -255,7 +259,7 @@ public sealed class ReceiveExternalGroupRingHandler(IReadRepository<Conversation
         if (name.Length == 0) name = chat.Title;
         if (name.Length > 100) name = name[..100];
         await live.GroupCallAsync(chat, command.FromUser, new { conversationId = chat.Id, from = command.FromUser, name, media = command.Media, title = chat.Title });
-        await JoinRoomHandler.RingColleaguesAsync(guests, live, chat, command.PairId, name, command.Media, ct);
+        await JoinRoomHandler.RingColleaguesAsync(guests, blocks, live, chat, command.PairId, name, command.Media, ct);
         return Result.Success();
     }
 }
