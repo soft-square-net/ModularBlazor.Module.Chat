@@ -350,6 +350,11 @@
             <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Audio call"]" title="@L["Audio call"]" @onclick='() => StartCallAsync(Audio)' disabled="@(Busy || _call is not null || _room is not null)">&#128222;</button>
             <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Video call"]" title="@L["Video call"]" @onclick='() => StartCallAsync(Video)' disabled="@(Busy || _call is not null || _room is not null)">&#127909;</button>
           }
+          @if (_current.Kind == "external" && _groupCalls)
+          {
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group audio call"]" title="@L["Group audio call"]" @onclick='() => StartRoomAsync(Audio, true)' disabled="@(Busy || _call is not null || _room is not null)">&#128101;&#128222;</button>
+            <button type="button" class="mud-button-root mud-button-text mud-button-small" aria-label="@L["Group video call"]" title="@L["Group video call"]" @onclick='() => StartRoomAsync(Video, true)' disabled="@(Busy || _call is not null || _room is not null)">&#128101;&#127909;</button>
+          }
           @if (_current.Kind is "group" or "channel")
           {
             @if (_groupCalls)
