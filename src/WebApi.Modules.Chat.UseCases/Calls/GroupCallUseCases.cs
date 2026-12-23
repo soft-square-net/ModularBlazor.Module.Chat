@@ -36,7 +36,7 @@ public sealed record JoinRoomCommand(int ConversationId, string? Media, bool Rin
 
 public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRepository<CallRecord> calls, IAccessScopes access, ITenantContext tenant,
     ChatNames names, ChatLive live, IOptions<ChatOptions> options, TimeProvider clock, IReadRepository<ExternalPolicy>? policies = null,
-    IReadRepository<ExternalBlock>? blocks = null, IExternalPeers? peers = null) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
+    IReadRepository<ExternalBlock>? blocks = null, IExternalPeers? peers = null, IReadRepository<ExternalCallGuest>? guests = null) : ICommandHandler<JoinRoomCommand, Result<RoomDto>>
 {
     public async ValueTask<Result<RoomDto>> Handle(JoinRoomCommand command, CancellationToken ct)
     {
@@ -81,13 +81,29 @@ public sealed class JoinRoomHandler(IReadRepository<Conversation> chats, IReadRe
         {
             var room = LiveKit.PairRoomName(mine, pairId);
             var token = LiveKit.Token(o, room, LiveKit.GuestIdentity(mine, me), who, admin: true, clock.GetUtcNow());
-            if (ring) await RingAsync(other, pairId, mine, me, who, media, ct);
+            if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, live, chat, pairId, who, media, ct); }
             return Result<RoomDto>.Success(new RoomDto(o.SfuUrl!, token, room, o.SfuTokenMinutes * 60));
         }
         var answer = await peers.SendAsync(other, new RequestExternalRoomTokenCommand(pairId, mine, me, who, media), ct);
         if (!answer.IsSuccess) return Result<RoomDto>.Forbidden("The other organisation could not take the call.");
-        if (ring) await RingAsync(other, pairId, mine, me, who, media, ct);
+        if (ring) { await RingAsync(other, pairId, mine, me, who, media, ct); await RingColleaguesAsync(guests, live, chat, pairId, who, media, ct); }
         return Result<RoomDto>.Success(answer.Value);
+    }
+
+    /// <summary>
+    /// Rings the colleagues of this organisation that the other side accepted for the call of this pair. Best effort, and only live
+    /// notices: nothing is stored. Used by the starter's side and, when the other organisation rings, by the receiving side.
+    /// </summary>
+    internal static async Task RingColleaguesAsync(IReadRepository<ExternalCallGuest>? guests, ChatLive live, Conversation chat, string pairId, string who, string media, CancellationToken ct)
+    {
+        if (guests is null) return;
+        try
+        {
+            var own = (await guests.ListAsync(new CallGuestsOfPairSpec(pairId), ct))
+                .Where(g => g.Direction == GuestDirection.Outgoing && g.Status == GuestStatus.Accepted).Select(g => g.UserId).Distinct(StringComparer.Ordinal).ToList();
+            if (own.Count > 0) await live.GuestRingAsync(own, new { conversationId = 0, from = "", name = who, media, title = chat.Title, pairId });
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { /* the colleagues still see the call in their list */ }
     }
 
     /// <summary>Tells the other organisation's person that a call began. Best effort: the call itself does not depend on it.</summary>
@@ -220,7 +236,8 @@ public sealed class ExternalRingThrottle(TimeProvider clock)
 public sealed record ReceiveExternalGroupRingCommand(string PairId, string FromTenant, string FromUser, string DisplayName, string Media) : ICommand<Result>;
 
 public sealed class ReceiveExternalGroupRingHandler(IReadRepository<Conversation> chats, IReadRepository<ExternalPolicy> policies, IReadRepository<ExternalBlock> blocks,
-    ChatLive live, IOptions<ChatOptions> options, ITenantContext tenant, ExternalRingThrottle? throttle = null) : ICommandHandler<ReceiveExternalGroupRingCommand, Result>
+    ChatLive live, IOptions<ChatOptions> options, ITenantContext tenant, ExternalRingThrottle? throttle = null, IReadRepository<ExternalCallGuest>? guests = null)
+    : ICommandHandler<ReceiveExternalGroupRingCommand, Result>
 {
     public async ValueTask<Result> Handle(ReceiveExternalGroupRingCommand command, CancellationToken ct)
     {
@@ -238,6 +255,7 @@ public sealed class ReceiveExternalGroupRingHandler(IReadRepository<Conversation
         if (name.Length == 0) name = chat.Title;
         if (name.Length > 100) name = name[..100];
         await live.GroupCallAsync(chat, command.FromUser, new { conversationId = chat.Id, from = command.FromUser, name, media = command.Media, title = chat.Title });
+        await JoinRoomHandler.RingColleaguesAsync(guests, live, chat, command.PairId, name, command.Media, ct);
         return Result.Success();
     }
 }

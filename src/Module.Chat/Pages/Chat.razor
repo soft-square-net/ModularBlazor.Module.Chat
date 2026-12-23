@@ -875,7 +875,7 @@
     public bool Cam { get; set; } = true;
   }
 
-  private sealed record LiveGroupCall(int ConversationId, string From, string Name, string? Media, string? Title);
+  private sealed record LiveGroupCall(int ConversationId, string From, string Name, string? Media, string? Title, string? PairId = null);
 
   private RoomState? _room;
   private LiveGroupCall? _ringing;
@@ -1003,7 +1003,13 @@
     }
   }
 
-  private Task JoinRingingAsync() => _ringing is { } ringing ? StartRoomAsync(ringing.Media == Video ? Video : Audio, false, ringing.ConversationId) : Task.CompletedTask;
+  private Task JoinRingingAsync() => _ringing switch
+  {
+    // A colleague who was added joins by the pair of the other chat, not by a chat they are not in.
+    { PairId: { Length: > 0 } pair } ringing => StartRoomAsync(ringing.Media == Video ? Video : Audio, false, null, new CallInvitationDto { PairId = pair, With = ringing.Title ?? ringing.Name }),
+    { } ringing => StartRoomAsync(ringing.Media == Video ? Video : Audio, false, ringing.ConversationId),
+    _ => Task.CompletedTask
+  };
 
   private void IgnoreRinging() => _ringing = null;
 
