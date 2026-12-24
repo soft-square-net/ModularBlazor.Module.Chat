@@ -13,8 +13,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data;
 /// sealed values opened, so the use cases and the mapping to DTOs see clear text (also in no-tracking queries). Saving: when
 /// the tenant's switch is on, new and changed values are sealed just before the write, and put back to clear text right after,
 /// so the objects in memory stay readable and the change tracker sees no change. Search text is not stored for sealed messages.
+/// <para>Registered as an <c>IInterceptor</c> in the module's container (<see cref="InfrastructureServiceExtensions"/>), which the platform puts into the
+/// module's own EF service provider: EF refuses a materialization interceptor in the context options there.</para>
 /// </summary>
-internal sealed class ChatDataInterceptor : SaveChangesInterceptor, IMaterializationInterceptor
+public sealed class ChatDataInterceptor : SaveChangesInterceptor, IMaterializationInterceptor
 {
     public static readonly ChatDataInterceptor Instance = new();
 

@@ -21,15 +21,13 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                 oldType: "NVARCHAR2(500)",
                 oldMaxLength: 500);
 
-            migrationBuilder.AlterColumn<string>(
-                name: "AttachmentsJson",
-                table: "chat_messages",
-                type: "NCLOB",
-                maxLength: 3000,
-                nullable: false,
-                oldClrType: typeof(string),
-                oldType: "NVARCHAR2(2000)",
-                oldMaxLength: 2000);
+            // Oracle refuses to change NVARCHAR2 to NCLOB in place (ORA-22858), even on an empty table: add a NCLOB column,
+            // copy the values over, drop the old column and take its name.
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" ADD (\"AttachmentsJson_new\" NCLOB)");
+            migrationBuilder.Sql("UPDATE \"chat_messages\" SET \"AttachmentsJson_new\" = TO_NCLOB(\"AttachmentsJson\")");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" DROP COLUMN \"AttachmentsJson\"");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" RENAME COLUMN \"AttachmentsJson_new\" TO \"AttachmentsJson\"");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" MODIFY (\"AttachmentsJson\" NOT NULL)");
 
             migrationBuilder.AddColumn<int>(
                 name: "KeyVersion",
@@ -122,15 +120,12 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                 oldType: "NVARCHAR2(900)",
                 oldMaxLength: 900);
 
-            migrationBuilder.AlterColumn<string>(
-                name: "AttachmentsJson",
-                table: "chat_messages",
-                type: "NVARCHAR2(2000)",
-                maxLength: 2000,
-                nullable: false,
-                oldClrType: typeof(string),
-                oldType: "NCLOB",
-                oldMaxLength: 3000);
+            // NCLOB back to NVARCHAR2 is refused in place too (ORA-22859): same way round, cutting to the old length.
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" ADD (\"AttachmentsJson_old\" NVARCHAR2(2000))");
+            migrationBuilder.Sql("UPDATE \"chat_messages\" SET \"AttachmentsJson_old\" = DBMS_LOB.SUBSTR(\"AttachmentsJson\", 2000, 1)");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" DROP COLUMN \"AttachmentsJson\"");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" RENAME COLUMN \"AttachmentsJson_old\" TO \"AttachmentsJson\"");
+            migrationBuilder.Sql("ALTER TABLE \"chat_messages\" MODIFY (\"AttachmentsJson\" NOT NULL)");
 
             migrationBuilder.AlterColumn<string>(
                 name: "LastMessagePreview",
