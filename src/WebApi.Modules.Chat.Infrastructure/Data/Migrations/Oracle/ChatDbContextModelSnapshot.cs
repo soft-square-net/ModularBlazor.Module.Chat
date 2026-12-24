@@ -81,7 +81,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("BOOLEAN");
 
                     b.Property<string>("PairId")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("NVARCHAR2(64)");
 
@@ -147,7 +146,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NUMBER(19)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -156,7 +154,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "UserId", "ConversationId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL");
 
                     b.ToTable("chat_notices", (string)null);
                 });
@@ -173,12 +172,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("CreatedBy")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("Key")
-                        .IsRequired()
                         .HasMaxLength(300)
                         .HasColumnType("NVARCHAR2(300)");
 
@@ -189,7 +186,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("LastMessagePreview")
-                        .IsRequired()
                         .HasMaxLength(600)
                         .HasColumnType("NVARCHAR2(600)");
 
@@ -223,7 +219,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "Key")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"Key\" IS NOT NULL");
 
                     b.ToTable("chat_conversations", (string)null);
                 });
@@ -254,7 +251,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -265,7 +261,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("UserId");
 
                     b.HasIndex("ConversationId", "UserId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL");
 
                     b.ToTable("chat_members", (string)null);
                 });
@@ -279,7 +276,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
                     b.Property<string>("AttachmentsJson")
-                        .IsRequired()
                         .HasMaxLength(3000)
                         .HasColumnType("NCLOB");
 
@@ -296,7 +292,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("ExternalId")
-                        .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
 
@@ -306,7 +301,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasDefaultValue(0);
 
                     b.Property<string>("MentionsCsv")
-                        .IsRequired()
                         .HasMaxLength(1500)
                         .HasColumnType("NVARCHAR2(1500)");
 
@@ -314,12 +308,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("BOOLEAN");
 
                     b.Property<string>("SearchText")
-                        .IsRequired()
                         .HasMaxLength(2000)
                         .HasColumnType("NVARCHAR2(2000)");
 
                     b.Property<string>("SenderId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -332,8 +324,7 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("Text")
-                        .IsRequired()
-                        .HasColumnType("NVARCHAR2(2000)");
+                        .HasColumnType("NCLOB");
 
                     b.HasKey("Id");
 
@@ -367,7 +358,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NUMBER(10)");
 
                     b.Property<string>("Wrapped")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("NVARCHAR2(500)");
 
@@ -402,7 +392,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("EnabledBy")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -430,7 +419,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("BOOLEAN");
 
                     b.Property<string>("Handle")
-                        .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("NVARCHAR2(30)");
 
@@ -440,7 +428,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -451,7 +438,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId", "Handle");
 
                     b.HasIndex("TenantId", "UserId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"UserId\" IS NOT NULL");
 
                     b.ToTable("chat_profiles", (string)null);
                 });
@@ -465,12 +453,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
                     b.Property<string>("BlockedTenantId")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("NVARCHAR2(100)");
 
                     b.Property<string>("BlockedUserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -483,7 +469,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -492,7 +477,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "UserId", "BlockedTenantId", "BlockedUserId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"BlockedTenantId\" IS NOT NULL");
 
                     b.ToTable("chat_external_blocks", (string)null);
                 });
@@ -512,12 +498,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NUMBER(10)");
 
                     b.Property<string>("Name")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("NVARCHAR2(100)");
 
                     b.Property<string>("PairId")
-                        .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
 
@@ -533,7 +517,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -563,32 +546,26 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NUMBER(10)");
 
                     b.Property<string>("LocalUserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("Note")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("NVARCHAR2(200)");
 
                     b.Property<string>("OtherName")
-                        .IsRequired()
                         .HasMaxLength(120)
                         .HasColumnType("NVARCHAR2(120)");
 
                     b.Property<string>("OtherTenantId")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("NVARCHAR2(100)");
 
                     b.Property<string>("OtherUserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("PairId")
-                        .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
 
@@ -610,7 +587,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId");
 
                     b.HasIndex("TenantId", "PairId", "Direction")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"PairId\" IS NOT NULL");
 
                     b.ToTable("chat_external_invitations", (string)null);
                 });
@@ -641,7 +619,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("TenantsCsv")
-                        .IsRequired()
                         .HasMaxLength(1500)
                         .HasColumnType("NVARCHAR2(1500)");
 
@@ -661,12 +638,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     OraclePropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
 
                     b.Property<string>("Action")
-                        .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("NVARCHAR2(40)");
 
                     b.Property<string>("ActorId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -674,12 +649,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("Reason")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("NVARCHAR2(500)");
 
                     b.Property<string>("Target")
-                        .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("NVARCHAR2(200)");
 
@@ -720,7 +693,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("UserId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -745,12 +717,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("CreatedBy")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("Reason")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("NVARCHAR2(500)");
 
@@ -762,12 +732,10 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("Scope")
-                        .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("NVARCHAR2(12)");
 
                     b.Property<string>("Target")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -800,29 +768,24 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("TIMESTAMP(7) WITH TIME ZONE");
 
                     b.Property<string>("Note")
-                        .IsRequired()
                         .HasMaxLength(900)
                         .HasColumnType("NVARCHAR2(900)");
 
                     b.Property<string>("PeerOutcome")
-                        .IsRequired()
                         .ValueGeneratedOnAdd()
                         .HasMaxLength(12)
                         .HasColumnType("NVARCHAR2(12)")
                         .HasDefaultValue("");
 
                     b.Property<string>("Reason")
-                        .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("NVARCHAR2(20)");
 
                     b.Property<string>("ReporterId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("ResolutionNote")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("NVARCHAR2(500)");
 
@@ -834,7 +797,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(128)");
 
                     b.Property<string>("SenderId")
-                        .IsRequired()
                         .HasMaxLength(128)
                         .HasColumnType("NVARCHAR2(128)");
 
@@ -842,7 +804,6 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NUMBER(19)");
 
                     b.Property<string>("Status")
-                        .IsRequired()
                         .HasMaxLength(12)
                         .HasColumnType("NVARCHAR2(12)");
 
@@ -852,8 +813,7 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                         .HasColumnType("NVARCHAR2(64)");
 
                     b.Property<string>("TextCopy")
-                        .IsRequired()
-                        .HasColumnType("NVARCHAR2(2000)");
+                        .HasColumnType("NCLOB");
 
                     b.HasKey("Id");
 
@@ -862,7 +822,8 @@ namespace soft.square.net.WebApi.Modules.Chat.Infrastructure.Data.Migrations.Ora
                     b.HasIndex("TenantId", "Status");
 
                     b.HasIndex("TenantId", "ReporterId", "ConversationId", "Seq")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ReporterId\" IS NOT NULL");
 
                     b.ToTable("chat_reports", (string)null);
                 });

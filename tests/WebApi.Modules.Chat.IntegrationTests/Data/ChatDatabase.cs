@@ -19,7 +19,7 @@ public sealed class ChatDatabase : IDisposable
     public ChatDatabase()
     {
         _connection.Open();
-        _options = new DbContextOptionsBuilder<ChatDbContext>().UseSqlite(_connection).Options;
+        _options = new DbContextOptionsBuilder<ChatDbContext>().UseSqlite(_connection).AddInterceptors(ChatDataInterceptor.Instance).Options; // EF builds its own provider here, so the options may carry it
         using var context = For("acme");
         context.Database.EnsureCreated();
     }

@@ -14,6 +14,8 @@ public static class InfrastructureServiceExtensions
     public static IServiceCollection AddInfrastructureServices(this IServiceCollection services)
     {
         services.AddScoped<Core.EncryptionAggregate.IChatCipher, ChatCipher>();
+        // Platform 1.0.0-preview.48 or later: the module's EF service provider takes it (singleton interceptors cannot go in the context options).
+        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(ChatDataInterceptor.Instance);
         services.AddTenantDbContext<ChatDbContext>();
         return services;
     }

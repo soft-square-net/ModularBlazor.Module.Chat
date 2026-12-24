@@ -1,5 +1,6 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using soft.square.net.WebApi.Contracts.Tenancy;
 using soft.square.net.WebApi.Data;
 using soft.square.net.WebApi.Modules.Chat.Core.ConversationAggregate;
@@ -21,12 +22,6 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     /// <summary>Seals what is saved and opens what is read while the tenant's encryption switch is on (see <see cref="ChatDataInterceptor"/>); null: no encryption (design time, tests).</summary>
     public IChatCipher? Cipher => cipher;
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        base.OnConfiguring(optionsBuilder);
-        optionsBuilder.AddInterceptors(ChatDataInterceptor.Instance);
-    }
-
     public DbSet<Core.EncryptionAggregate.ChatEncryptionSettings> EncryptionSettings => Set<Core.EncryptionAggregate.ChatEncryptionSettings>();
     public DbSet<Core.EncryptionAggregate.ChatDataKey> DataKeys => Set<Core.EncryptionAggregate.ChatDataKey>();
 
@@ -46,6 +41,33 @@ public sealed class ChatDbContext(DbContextOptions<ChatDbContext> options, ITena
     public DbSet<ExternalBlock> ExternalBlocks => Set<ExternalBlock>();
     public DbSet<ExternalCallGuest> ExternalCallGuests => Set<ExternalCallGuest>();
 
-    protected override void ConfigureModel(ModelBuilder modelBuilder) =>
+    protected override void ConfigureModel(ModelBuilder modelBuilder)
+    {
         modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+
+        if (Database.ProviderName == "Oracle.EntityFrameworkCore")
+        {
+            // Oracle maps an unbounded string to NVARCHAR2(2000), and a sealed message (see ChatDataInterceptor) is longer than
+            // the 2000 characters it may hold: it would be cut off, and the cut value cannot be opened. These two take NCLOB.
+            modelBuilder.Entity<Message>().Property(m => m.Text).HasColumnType("NCLOB");
+            modelBuilder.Entity<Core.ModerationAggregate.MessageReport>().Property(r => r.TextCopy).HasColumnType("NCLOB");
+
+            // Oracle stores '' as NULL, and many of this module's strings are empty by design (a preview, a search text, an
+            // empty attachment list): every plain string column takes NULL on Oracle, and a NULL is read back as "". Keys,
+            // foreign keys and the tenant stay required (their values are never empty).
+            var emptyAsNull = new EmptyStringAsNull();
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetProperties())
+                         .Where(p => p.ClrType == typeof(string) && !p.IsKey() && !p.IsForeignKey() && p.Name != nameof(Conversation.TenantId)))
+            {
+                property.IsNullable = true;
+                property.SetValueConverter(emptyAsNull);
+            }
+        }
+    }
+}
+
+/// <summary>Oracle stores '' as NULL: a string goes in as is (an empty one becomes NULL) and a NULL comes back as "".</summary>
+internal sealed class EmptyStringAsNull() : ValueConverter<string, string>(v => v, v => v ?? "")
+{
+    public override bool ConvertsNulls => true;
 }
